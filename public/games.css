@@ -32,6 +32,26 @@
 .gp-lead { margin-top: 16px; color: var(--g-tx2); font-size: 16px; line-height: 24px; max-width: 584px; }
 .gp-stats { margin-top: 16px; font-size: 13px; line-height: 18px; color: var(--g-tx3); min-height: 18px; }
 
+/* колесо: карточка-секция, текст слева, колесо справа; кнопка в центре, стрелка и колесо — из style.css (как в комнате) */
+.gp-spin { display: grid; grid-template-columns: 1fr minmax(0, 440px); align-items: center; gap: 40px; margin-bottom: 48px; padding: 40px; border-radius: var(--g-r1); background: var(--g-card); border: 1px solid var(--g-line); }
+.sp-copy h2 { font-size: 32px; line-height: 38px; font-weight: 800; }
+.sp-lead { margin-top: 16px; color: var(--g-tx2); max-width: 440px; }
+.sp-now { margin-top: 32px; display: grid; gap: 4px; min-height: 56px; }
+.sp-now span { font-size: 13px; line-height: 18px; color: var(--g-tx3); }
+.sp-now b { font: 800 24px/30px var(--f-head); letter-spacing: -.03em; }
+.sp-now b button { text-align: left; text-decoration: underline; text-decoration-color: var(--g-line); text-underline-offset: 6px; }
+.sp-wheel .wheel-box { width: 100%; }
+.sp-left { margin-top: 24px; font-size: 13px; line-height: 18px; color: var(--g-tx3); min-height: 18px; }
+.sp-left b { color: var(--tx); font-weight: 600; }
+.sp-now b.out { color: var(--g-tx3); text-decoration: line-through; text-decoration-thickness: 2px; }
+.sp-hist { margin-top: 24px; display: grid; gap: 8px; }
+.sp-hist:empty { display: none; }
+.sp-hist ol { margin: 0; padding: 0; list-style: none; display: grid; }
+.sp-hist li { display: flex; align-items: baseline; gap: 8px; padding: 8px 0; border-top: 1px solid var(--g-line); min-width: 0; }
+.sp-hist li > :first-child { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.sp-hist li i { font-style: normal; font-size: 13px; color: var(--acc-hi); font-weight: 600; }
+.sp-hist li small { margin-left: auto; flex: none; font-size: 13px; color: var(--g-tx3); }
+
 /* поиск */
 .gp-add { position: relative; max-width: 584px; }
 .gp-search { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px; border-radius: var(--g-pill); background: var(--g-el); border: 1px solid var(--g-line); transition: border-color var(--m-hover), background var(--m-hover); }
@@ -59,33 +79,42 @@
 .gp-seg button:is([aria-selected="true"], [aria-pressed="true"]) { background: var(--tx); color: var(--bg); }
 .gp-seg button:is([aria-selected="true"], [aria-pressed="true"]) b { color: color-mix(in srgb, var(--bg) 60%, transparent); }
 .gp-seg.sm button { height: 36px; padding: 0 14px; }
+.gp-right { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .gp-chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .gp-chips button { height: 40px; padding: 0 16px; border-radius: var(--g-pill); border: 1px solid var(--g-line); font-weight: 500; font-size: 14px; color: var(--g-tx2); transition: background var(--m-hover), color var(--m-hover), border-color var(--m-hover); }
 .gp-chips button:hover { color: var(--tx); background: var(--g-el); }
 .gp-chips button[aria-pressed="true"] { color: var(--tx); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); }
 
 /* ---------- карточки ---------- */
-.gp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 24px; }
+.gp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 24px; }
 .gc { display: flex; flex-direction: column; border-radius: var(--g-r1); background: var(--g-card); border: 1px solid var(--g-line); padding: 8px; }
-.gc-cover { position: relative; display: block; aspect-ratio: 460 / 215; border-radius: var(--g-r2); overflow: hidden; background: var(--s2); }
+.gc-cover { position: relative; display: block; aspect-ratio: 2 / 3; border-radius: var(--g-r2); overflow: hidden; background: var(--s2); }
 .gc-cover img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity var(--m-hover); }
 .gc-cover:hover img { opacity: .85; }
+/* трейлер при наведении: поверх обложки, проявляется, когда пошло видео */
+.gc-cover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--m-in) var(--e-out); }
+.gc-cover video.on { opacity: 1; }
 .gc-ph { position: absolute; inset: 0; display: grid; place-items: center; font: 800 48px/1 var(--f-head); color: var(--g-tx3); }
-.gc-st { position: absolute; left: 12px; top: 12px; height: 28px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: var(--g-pill); font-size: 13px; font-weight: 500; background: rgba(0,0,0,.6); color: #fff; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.gc-st { z-index: 1; position: absolute; left: 12px; top: 12px; height: 28px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: var(--g-pill); font-size: 13px; font-weight: 500; background: rgba(0,0,0,.6); color: #fff; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 .gc-st.st-playing { background: var(--acc); color: var(--on-acc); }
 .gc-body { display: flex; flex-direction: column; gap: 8px; padding: 16px 16px 8px; flex: 1; }
-.gc-body h3 { font-size: 20px; line-height: 26px; font-weight: 800; }
+.gc-body h3 { font-size: 18px; line-height: 24px; font-weight: 800; }
 .gc-body h3 button { text-align: left; }
 .gc-meta { color: var(--g-tx2); font-size: 13px; line-height: 18px; }
+/* живые данные Steam: процент отзывов цветом и точка онлайна */
+.gc-stats, .sh-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; line-height: 18px; color: var(--g-tx2); }
+.rv { font-weight: 600; }
+.rv.good { color: var(--ok); } .rv.mid { color: var(--warn); } .rv.bad { color: var(--bad); }
+.live { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
+.live.off { background: var(--g-tx3); box-shadow: none; }
+.gc-stats .dot, .sh-stats .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--g-tx3); }
 .gc-foot { margin-top: auto; padding-top: 8px; display: flex; align-items: center; gap: 8px; }
 
-/* переключатели «Хочу» и «Есть у меня»: акцент — только у включённого «Хочу» */
+/* «Хочу»: акцент — только у включённого */
 .gp-tog { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: var(--g-pill); background: var(--g-el-hi); font-weight: 500; font-size: 14px; transition: background var(--m-hover), color var(--m-hover); }
 .gp-tog:hover { background: color-mix(in srgb, var(--tx) 16%, transparent); }
 .gp-tog b { font-weight: 600; font-size: 13px; }
 .gp-tog.on { background: var(--acc); color: var(--on-acc); }
-.gp-tog.ghosty { background: none; border: 1px solid var(--g-line); color: var(--g-tx2); }
-.gp-tog.ghosty.on { color: var(--tx); border-color: color-mix(in srgb, var(--tx) 30%, transparent); background: none; }
 .faces { display: flex; margin-left: auto; }
 .faces > * { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--sheetA); margin-left: -8px; object-fit: cover; background: var(--s3); display: grid; place-items: center; font: normal 600 11px/1 var(--g-f); color: var(--tx); }
 
@@ -101,6 +130,7 @@
 .sh-in > :not(.sh-cover, .sh-x) { margin-inline: 16px; }
 .sh-in h2 { margin-top: 24px; font-size: 32px; line-height: 38px; font-weight: 800; padding-right: 48px; }
 .sh-meta { margin-top: 8px; color: var(--g-tx2); font-size: 13px; line-height: 18px; }
+.sh-stats { margin-top: 12px; }
 .sh-desc { margin-top: 16px; color: var(--g-tx2); }
 .sh-block { margin-top: 24px; display: grid; gap: 8px; justify-items: start; }
 .sh-label { font-size: 13px; line-height: 18px; color: var(--g-tx3); }
@@ -122,6 +152,10 @@
 @keyframes shIn { from { transform: translateX(24px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .gp *, .gp-sheet { animation: none !important; } }
 
+@media (max-width: 860px) {
+  .gp-spin { grid-template-columns: 1fr; padding: 24px; gap: 24px; }
+  .sp-wheel { max-width: 400px; width: 100%; margin-inline: auto; }
+}
 @media (max-width: 640px) {
   .gp-hero { padding: 24px 0 32px; }
   .gp-filters { margin-top: 32px; }

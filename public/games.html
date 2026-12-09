@@ -25,8 +25,25 @@
 <main class="gp-wrap">
   <section class="gp-hero">
     <h1>Во что играем</h1>
-    <p class="gp-lead">Общий список игр компании. Добавляйте из Steam, отмечайте, во что хотите и что у вас уже есть.</p>
+    <p class="gp-lead">Общий список игр компании. Добавляйте из Steam, отмечайте, во что хотите играть.</p>
     <p class="gp-stats" id="stats"></p>
+  </section>
+
+  <section class="gp-spin" aria-label="Колесо игр">
+    <div class="sp-copy">
+      <h2>Не можете выбрать?</h2>
+      <p class="sp-lead">Колесо выбивает игры со статусом «Хотим» по одной, пока не останется одна. Чем больше «Хочу», тем уже сектор и тем реже игра вылетает. Победившая переходит в «Играем».</p>
+      <p class="sp-left" id="spinLeft"></p>
+      <p class="sp-now" id="spinNow" aria-live="polite"></p>
+      <div class="sp-hist" id="spinHist"></div>
+    </div>
+    <div class="sp-wheel">
+      <div class="wheel-box">
+        <canvas id="wheel"></canvas>
+        <button id="spinBtn" class="hub-btn" title="Крутить"><span class="hub-label">Крутить</span><span class="hub-sub" id="hubSub"></span></button>
+        <div class="pointer"><svg viewBox="0 0 40 52"><path d="M20 50 3 14A18 18 0 1 1 37 14Z"/></svg></div>
+      </div>
+    </div>
   </section>
 
   <section class="gp-add" aria-label="Добавить игру">
@@ -39,7 +56,10 @@
 
   <nav class="gp-filters" aria-label="Фильтры">
     <div class="gp-seg" id="statusSeg" role="tablist"></div>
-    <div class="gp-chips" id="formatChips"></div>
+    <div class="gp-right">
+      <div class="gp-chips" id="formatChips"></div>
+      <div class="gp-seg sm" id="sortSeg" aria-label="Сортировка"></div>
+    </div>
   </nav>
 
   <section class="gp-grid" id="grid" aria-live="polite"></section>
@@ -51,6 +71,7 @@
 </dialog>
 
 <div class="toasts" id="toasts"></div>
+<script src="/wheel.js"></script>
 <script src="/games.js"></script>
 </body>
 </html>

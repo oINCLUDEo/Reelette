@@ -81,7 +81,7 @@ function loadEnv(file) {
 let rooms = {};
 try { rooms = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { rooms = {}; }
 for (const r of Object.values(rooms)) {
-  r.spin = null; r.plan = null; r.quiz = null;
+  r.spin = null; r.plan = null; r.quiz = null; r.gameSpin = null; r.gameSeries = null;
   delete r.duel; // дуэль убрана из сайта
   if (r.music?.quiz) r.music = null;
   for (const h of r.history || []) { h.hid ||= crypto.randomBytes(4).toString('hex'); h.ratings ||= {}; }
@@ -95,7 +95,7 @@ function save() {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       const tmp = DATA_FILE + '.tmp';
       const out = {};
-      for (const [id, r] of Object.entries(rooms)) out[id] = { ...r, spin: null, plan: null, quiz: null };
+      for (const [id, r] of Object.entries(rooms)) out[id] = { ...r, spin: null, plan: null, quiz: null, gameSpin: null, gameSeries: null };
       fs.writeFileSync(tmp, JSON.stringify(out));
       fs.renameSync(tmp, DATA_FILE);
     } catch (e) {
@@ -168,7 +168,9 @@ function publicState(r) {
     elimActive: r.eliminated.length > 0 || runtime(r).series,
     karaoke: Boolean(r.karaoke), perfs: (r.perfs || []).slice(0, 40),
     hits: r.hits || [], reacts: r.reacts || {}, profiles,
-    games: r.games || [],
+    games: r.games || [], gameSpin: r.gameSpin || null, gameAngle: r.gameAngle || 0, gameHistory: r.gameHistory || [],
+    // победителя серии не отдаём: только кто в ней и кто уже вылетел
+    gameSeries: r.gameSeries ? { ids: r.gameSeries.ids, out: r.gameSeries.out } : null,
   };
 }
 
@@ -1378,6 +1380,96 @@ async function steamGame(appid) {
     multi: cats.some(c => [1, 49, ...COOP_CATS, ...ONLINE_CATS].includes(c)),
   };
 }
+// Живые данные игры из Steam, без ключа: вертикальная обложка 600×900 (есть не у всех — проверяем),
+// короткий трейлер и отзывы (apphoverpublic: процент по всем языкам), онлайн прямо сейчас.
+// Онлайн обновляется раз в 30 минут, остальное — раз в сутки (gameRefresh ниже).
+const LIVE_MS = 30 * 60e3, META_MS = 24 * 3600e3;
+async function steamMeta(g) {
+  const poster = `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${g.appid}/library_600x900.jpg`;
+  const ok = await fetch(poster, { method: 'HEAD', signal: AbortSignal.timeout(8000) }).then(r => r.ok).catch(() => null);
+  if (ok !== null) g.poster = ok ? poster : '';
+  const h = await steamJSON(`https://store.steampowered.com/apphoverpublic/${g.appid}?json=1`).catch(() => null);
+  if (h) {
+    const rs = h.ReviewSummary;
+    g.reviews = rs?.cReviews ? { pct: Math.round(rs.cRecommendationsPositive / rs.cReviews * 100), total: rs.cReviews } : null;
+    // в hover — webm; mp4 лежит рядом и играет и в Safari
+    const t = String(h.strMicroTrailerURL || '');
+    g.trailer = /^https:\/\/video\.[a-z]+\.steamstatic\.com\//.test(t) ? t.replace(/\.webm(\?|$)/, '.mp4$1') : '';
+  }
+  g.metaAt = Date.now();
+}
+async function steamLive(g) {
+  const d = await steamJSON(`https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=${g.appid}`).catch(() => null);
+  if (d?.response?.result === 1) g.live = d.response.player_count;
+  g.liveAt = Date.now();
+}
+async function enrichGame(g, now = Date.now()) {
+  if (!g.appid) return false;
+  let changed = false;
+  if (!g.metaAt || now - g.metaAt > META_MS) { await steamMeta(g); changed = true; }
+  if (!g.liveAt || now - g.liveAt > LIVE_MS) { await steamLive(g); changed = true; }
+  return changed;
+}
+// по комнатам по очереди и по одной игре за раз: магазин Steam не любит пачки запросов
+let gameRefreshing = false;
+async function gameRefresh() {
+  if (gameRefreshing) return;
+  gameRefreshing = true;
+  try {
+    for (const r of Object.values(rooms)) {
+      let changed = false;
+      for (const g of r.games || []) if (await enrichGame(g)) changed = true;
+      if (changed && rooms[r.id]) pushState(r);
+    }
+  } finally { gameRefreshing = false; }
+}
+setTimeout(gameRefresh, 10e3);
+setInterval(gameRefresh, 5 * 60e3);
+const gameWeight = g => 1 + VOTE_BONUS * Math.min(VOTE_CAP, g.wants.length);
+// Серия выбывания для игр — как у фильмов (startSpin/finishSpin): победитель выбран заранее по «Хочу»,
+// сектор на колесе — шанс вылететь, вылетают остальные. Без заставок и глав: страница игр их не показывает.
+function gameStep(r) {
+  const S = r.gameSeries;
+  if (!S || !rooms[r.id]) return;
+  const left = S.ids.map(gid => r.games.find(g => g.id === gid)).filter(g => g && !S.out.includes(g.id));
+  if (left.length < 2) return gameWin(r, left[0]);
+  const W = new Map(left.map(g => [g.id, gameWeight(g)]));
+  // победителя удалили посреди серии — выбираем заново из оставшихся
+  if (!left.some(g => g.id === S.winner)) S.winner = pickWeighted(left, W).id;
+  const E = elimWeights(r, left, W);
+  const out = pickWeighted(left.filter(g => g.id !== S.winner), E);
+  const pace = elimPace(left.length);
+  const edge = 0.04 + (crypto.randomInt(0, 1000) / 1000) * 0.08;
+  r.gameSpin = {
+    sid: id(6), by: S.by, startedAt: Date.now(), duration: pace.duration, turns: pace.turns, stage: pace.stage,
+    snapshot: left.map(g => ({ id: g.id, weight: Math.round(E.get(g.id) * 1000) / 1000 })),
+    filmId: out.id, // имя поля — как у прокрута фильмов: по нему wheel.js считает конечный угол
+    offset: pace.stage === 'final' ? (crypto.randomInt(0, 2) ? edge : 1 - edge) : 0.12 + (crypto.randomInt(0, 1000) / 1000) * 0.76,
+    left: left.length, total: S.ids.length,
+  };
+  pushState(r);
+  const sid = r.gameSpin.sid;
+  setTimeout(() => {
+    if (r.gameSpin?.sid !== sid) return;
+    r.gameAngle = endAngle(r.gameSpin);
+    r.gameSpin = null;
+    S.out.push(out.id);
+    broadcast(r.id, { type: 'gameOut', game: out, left: left.length - 1 });
+    if (left.length - 1 < 2) return gameWin(r, left.find(g => g.id !== out.id));
+    pushState(r);
+    setTimeout(() => gameStep(r), pace.pause * 1000 || 1000);
+  }, pace.duration * 1000 + 150);
+}
+function gameWin(r, g) {
+  const by = r.gameSeries?.by || '';
+  r.gameSeries = null;
+  if (g) {
+    g.status = 'playing';
+    r.gameHistory = [{ gid: g.id, title: g.title, by, at: Date.now() }, ...(r.gameHistory || [])].slice(0, 30);
+    broadcast(r.id, { type: 'gameResult', game: g, by });
+  }
+  pushState(r);
+}
 const toggleMark = (list, pid, who, me) => {
   const i = list.findIndex(v => v.id === pid);
   if (i >= 0) list.splice(i, 1); else list.push({ id: pid, name: who, avatar: me?.avatar || '' });
@@ -2005,19 +2097,32 @@ async function api(req, res, url) {
       g = { appid: 0, title, cover: '', url: '', desc: '', genres: [], free: false, price: '', coop: false, online: false, multi: false };
     }
     const pid = personKey(me, b);
-    const game = { id: id(8), ...g, players: 0, status: 'want', addedBy: who, addedById: pid, addedAt: Date.now(), wants: [], owns: [] };
+    const game = { id: id(8), ...g, players: 0, status: 'want', addedBy: who, addedById: pid, addedAt: Date.now(), wants: [] };
     if (pid) game.wants.push({ id: pid, name: who, avatar: me?.avatar || '' });
     r.games.unshift(game);
-    pushState(r); return json(res, 200, { ok: true, id: game.id });
+    pushState(r);
+    // обложка, трейлер, отзывы и онлайн догружаются после ответа: добавление не ждёт ещё трёх запросов в Steam
+    enrichGame(game).then(ch => { if (ch && rooms[r.id]) pushState(r); });
+    return json(res, 200, { ok: true, id: game.id });
+  }
+
+  // колесо игр — только выбывание: игры со статусом «Хотим» вылетают по одной, последняя переходит в «Играем»
+  if (sub === 'games' && parts[3] === 'spin' && m === 'POST') {
+    if (r.gameSeries) return json(res, 409, { error: 'Колесо уже крутится' });
+    const list = (r.games || []).filter(g => g.status === 'want');
+    if (list.length < 2) return json(res, 400, { error: 'Нужно хотя бы две игры со статусом «Хотим»' });
+    r.gameSeries = { by: who, ids: list.map(g => g.id), out: [], winner: '' };
+    gameStep(r);
+    return json(res, 200, { ok: true });
   }
 
   if (sub === 'games' && parts[3]) {
     const g = (r.games || []).find(x => x.id === parts[3]);
     if (!g) return json(res, 404, { error: 'Игра не найдена' });
     const pid = personKey(me, b);
-    if ((parts[4] === 'want' || parts[4] === 'own') && m === 'POST') {
+    if (parts[4] === 'want' && m === 'POST') {
       if (!pid) return json(res, 400, { error: 'Не понятно, кто вы' });
-      toggleMark(parts[4] === 'want' ? g.wants : g.owns, pid, who, me);
+      toggleMark(g.wants, pid, who, me);
       pushState(r); return json(res, 200, { ok: true });
     }
     if (m === 'PATCH') {
