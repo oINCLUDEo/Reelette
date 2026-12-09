@@ -3780,6 +3780,7 @@ function initRoom(roomId) {
   $('#resetBtn').addEventListener('click', () => api(`/rooms/${roomId}/reset`, { method: 'POST' }).catch(e => toast(e.message, true)));
 
 
+  $('#gamesLink').href = '/r/' + roomId + '/games';
   $('#inviteBtn').addEventListener('click', async () => {
     const url = location.origin + '/r/' + roomId;
     try { await navigator.clipboard.writeText(url); toast('Ссылка скопирована, отправьте её друзьям'); }

@@ -168,6 +168,7 @@ function publicState(r) {
     elimActive: r.eliminated.length > 0 || runtime(r).series,
     karaoke: Boolean(r.karaoke), perfs: (r.perfs || []).slice(0, 40),
     hits: r.hits || [], reacts: r.reacts || {}, profiles,
+    games: r.games || [],
   };
 }
 
@@ -1271,6 +1272,9 @@ async function getJson(url, headers) {
 const IMG_HOSTS = new Set([
   'image.tmdb.org', 'st.kp.yandex.net', 'avatars.mds.yandex.net', 'kinopoiskapiunofficial.tech',
   'images.metahub.space', 'm.media-amazon.com', 'cdn.discordapp.com', 'i.ytimg.com',
+  // обложки игр Steam (страница «Во что играем»)
+  'shared.akamai.steamstatic.com', 'cdn.akamai.steamstatic.com', 'shared.cloudflare.steamstatic.com',
+  'cdn.cloudflare.steamstatic.com', 'shared.fastly.steamstatic.com', 'cdn.fastly.steamstatic.com',
 ]);
 const IMG_MAX = 8 * 1024 * 1024;
 // ошибку не кешируем нигде: следующая попытка должна снова сходить за картинкой
@@ -1340,6 +1344,45 @@ function makeFilm(b, addedBy, addedById) {
 }
 const norm = s => s.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, '');
 
+// ---------- игры: список комнаты «Во что играем» (public/games.html), данные из магазина Steam, ключ не нужен ----------
+const MAX_GAMES = 300;
+const GAME_STATUSES = ['want', 'playing', 'done', 'dropped'];
+const STEAM = 'https://store.steampowered.com/api';
+async function steamJSON(u) {
+  const r = await fetch(u, { headers: { 'User-Agent': 'Reelette' }, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error('Steam ' + r.status);
+  return r.json();
+}
+async function steamSearch(q) {
+  const d = await steamJSON(`${STEAM}/storesearch/?term=${encodeURIComponent(q)}&l=russian&cc=RU`);
+  return (d.items || []).filter(x => x.type === 'app').slice(0, 8).map(x => ({
+    appid: x.id, title: x.name, cover: x.tiny_image || '',
+    price: x.price ? (x.price.final ? Math.round(x.price.final / 100) + ' ₽' : 'Бесплатно') : 'Бесплатно',
+  }));
+}
+// категории Steam: 1 для нескольких игроков, 9 кооператив, 36 PvP по сети, 38 кооператив по сети,
+// 39 кооператив на одном экране, 48 кооператив по локальной сети, 49 PvP
+const COOP_CATS = [9, 38, 39, 48], ONLINE_CATS = [36, 38];
+async function steamGame(appid) {
+  const d = (await steamJSON(`${STEAM}/appdetails?appids=${appid}&l=russian&cc=RU`))[appid];
+  if (!d?.success || !d.data) return null;
+  const x = d.data, cats = (x.categories || []).map(c => c.id);
+  return {
+    appid, title: str(x.name, 160) || 'Без названия',
+    cover: /^https:\/\//.test(x.header_image || '') ? str(x.header_image, 500) : '',
+    url: `https://store.steampowered.com/app/${appid}/`,
+    desc: str(x.short_description, 600),
+    genres: (x.genres || []).slice(0, 3).map(g => str(g.description, 30)),
+    free: Boolean(x.is_free), price: x.is_free ? '' : str(x.price_overview?.final_formatted || '', 20),
+    coop: cats.some(c => COOP_CATS.includes(c)), online: cats.some(c => ONLINE_CATS.includes(c)),
+    multi: cats.some(c => [1, 49, ...COOP_CATS, ...ONLINE_CATS].includes(c)),
+  };
+}
+const toggleMark = (list, pid, who, me) => {
+  const i = list.findIndex(v => v.id === pid);
+  if (i >= 0) list.splice(i, 1); else list.push({ id: pid, name: who, avatar: me?.avatar || '' });
+};
+
 async function api(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean).slice(1); // без "api"
   const m = req.method;
@@ -1389,6 +1432,13 @@ async function api(req, res, url) {
     }
     try { return json(res, 200, { results: await searchMovies(q, str(url.searchParams.get('src'), 20)) }); }
     catch (e) { return json(res, 502, { error: `Сервис фильмов не ответил (${e.message})` }); }
+  }
+
+  if (parts[0] === 'steam' && m === 'GET') {
+    const q = str(url.searchParams.get('q'), 100);
+    if (q.length < 2) return json(res, 200, { results: [] });
+    try { return json(res, 200, { results: await steamSearch(q) }); }
+    catch (e) { return json(res, 502, { error: `Steam не ответил (${e.message}). Добавьте игру вручную` }); }
   }
 
   if (parts[0] !== 'rooms') return json(res, 404, { error: 'Нет такого метода' });
@@ -1937,6 +1987,54 @@ async function api(req, res, url) {
     }
   }
 
+  // ---- «Во что играем»: общий список игр комнаты ----
+  if (sub === 'games' && !parts[3] && m === 'POST') {
+    r.games ||= [];
+    if (r.games.length >= MAX_GAMES) return json(res, 400, { error: `В списке уже ${MAX_GAMES} игр` });
+    const appid = Math.round(num(b.appid, 0));
+    let g;
+    if (appid > 0) {
+      const dup = r.games.find(x => x.appid === appid);
+      if (dup) return json(res, 409, { error: `«${dup.title}» уже в списке` });
+      try { g = await steamGame(appid); } catch (e) { return json(res, 502, { error: `Steam не ответил (${e.message})` }); }
+      if (!g) return json(res, 404, { error: 'Steam не нашёл эту игру' });
+    } else {
+      const title = str(b.title, 160);
+      if (!title) return json(res, 400, { error: 'Напишите название игры' });
+      if (r.games.some(x => norm(x.title) === norm(title))) return json(res, 409, { error: `«${title}» уже в списке` });
+      g = { appid: 0, title, cover: '', url: '', desc: '', genres: [], free: false, price: '', coop: false, online: false, multi: false };
+    }
+    const pid = personKey(me, b);
+    const game = { id: id(8), ...g, players: 0, status: 'want', addedBy: who, addedById: pid, addedAt: Date.now(), wants: [], owns: [] };
+    if (pid) game.wants.push({ id: pid, name: who, avatar: me?.avatar || '' });
+    r.games.unshift(game);
+    pushState(r); return json(res, 200, { ok: true, id: game.id });
+  }
+
+  if (sub === 'games' && parts[3]) {
+    const g = (r.games || []).find(x => x.id === parts[3]);
+    if (!g) return json(res, 404, { error: 'Игра не найдена' });
+    const pid = personKey(me, b);
+    if ((parts[4] === 'want' || parts[4] === 'own') && m === 'POST') {
+      if (!pid) return json(res, 400, { error: 'Не понятно, кто вы' });
+      toggleMark(parts[4] === 'want' ? g.wants : g.owns, pid, who, me);
+      pushState(r); return json(res, 200, { ok: true });
+    }
+    if (m === 'PATCH') {
+      if (b.status !== undefined) {
+        if (!GAME_STATUSES.includes(b.status)) return json(res, 400, { error: 'Нет такого статуса' });
+        g.status = b.status;
+      }
+      if (b.players !== undefined) g.players = Math.min(64, Math.max(0, Math.round(num(b.players, 0))));
+      pushState(r); return json(res, 200, { ok: true });
+    }
+    if (m === 'DELETE') {
+      if (!isOwner(r, me, b) && g.addedById !== pid) return json(res, 403, { error: 'Удалить чужую игру может только создатель комнаты' });
+      r.games = r.games.filter(x => x !== g);
+      pushState(r); return json(res, 200, { ok: true });
+    }
+  }
+
   if (sub === 'spin' && m === 'POST') {
     if (r.spinLock && !isOwner(r, me, b)) return json(res, 403, { error: 'Крутить сейчас может только создатель комнаты' });
     if (r.spin) return json(res, 409, { error: 'Колесо уже крутится' });
@@ -1981,6 +2079,7 @@ http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     if (url.pathname === '/img') return await proxyImage(res, url.searchParams.get('u'));
     if (url.pathname === '/' || /^\/r\/[A-Za-z0-9]+\/?$/.test(url.pathname)) return serveStatic(res, 'index.html');
+    if (/^\/r\/[A-Za-z0-9]+\/games\/?$/.test(url.pathname)) return serveStatic(res, 'games.html');
     // список изменений: сайт показывает новые пункты тем, кто заходил раньше
     if (url.pathname === '/changelog.md') {
       fs.readFile(path.join(__dirname, 'CHANGELOG.md'), (err, buf) => {

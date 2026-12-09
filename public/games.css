@@ -1,0 +1,130 @@
+/* «Во что играем» (games.html). Дизайн-система по образцу rokii.app:
+   модуль 8; колонка контента 1152 с полями 16–40; скругления в три ступени — секция 32, внутри 24 (32 − 8), управление — пилюли;
+   шкала шрифта 64/70 · 32/38 · 20/26 · 15/22 · 13/18; второстепенный текст — тот же цвет на 60 %, не отдельный серый;
+   акцент один и только на действии. Палитра — общие токены сайта (style.css, data-pal). */
+.gp {
+  --g-f: "Onest", var(--f-ui);
+  --g-tx2: color-mix(in srgb, var(--tx) 62%, transparent);
+  --g-tx3: color-mix(in srgb, var(--tx) 42%, transparent);
+  --g-line: color-mix(in srgb, var(--tx) 8%, transparent);
+  --g-el: color-mix(in srgb, var(--tx) 5%, transparent);
+  --g-el-hi: color-mix(in srgb, var(--tx) 10%, transparent);
+  --g-card: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--tx) 4%, transparent) 100%), var(--sheetA);
+  --g-r1: 32px; --g-r2: 24px; --g-pill: 999px;
+  --g-pad: clamp(16px, 4vw, 40px);
+  font: 400 15px/22px var(--g-f); font-size-adjust: none;
+  min-height: 100vh;
+}
+.gp h1, .gp h2, .gp h3 { font-family: var(--f-head); letter-spacing: -.03em; }
+.gp svg { width: 18px; height: 18px; }
+
+/* ---------- шапка ---------- */
+.gp-top { position: sticky; top: 0; z-index: var(--z-nav); background: linear-gradient(180deg, var(--bg) 40%, transparent); }
+.gp-bar { max-width: 1152px; margin: 0 auto; padding: 16px var(--g-pad); display: flex; align-items: center; gap: 16px; height: 76px; }
+.gp-room { color: var(--g-tx2); font-size: 13px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gp-pill { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 12px; border-radius: var(--g-pill); background: var(--g-el); border: 1px solid var(--g-line); font-weight: 500; font-size: 14px; transition: background var(--m-hover); }
+.gp-pill:hover { background: var(--g-el-hi); }
+
+/* ---------- контент ---------- */
+.gp-wrap { max-width: 1152px; margin: 0 auto; padding: 0 var(--g-pad) 96px; }
+.gp-hero { padding: 48px 0 40px; max-width: 720px; }
+.gp-hero h1 { font-size: clamp(40px, 6vw, 64px); line-height: 1.1; font-weight: 800; }
+.gp-lead { margin-top: 16px; color: var(--g-tx2); font-size: 16px; line-height: 24px; max-width: 584px; }
+.gp-stats { margin-top: 16px; font-size: 13px; line-height: 18px; color: var(--g-tx3); min-height: 18px; }
+
+/* поиск */
+.gp-add { position: relative; max-width: 584px; }
+.gp-search { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px; border-radius: var(--g-pill); background: var(--g-el); border: 1px solid var(--g-line); transition: border-color var(--m-hover), background var(--m-hover); }
+.gp-search:focus-within { border-color: var(--acc); background: var(--g-el-hi); }
+.gp-search svg { color: var(--g-tx3); }
+.gp-search input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: 0; font-size: 16px; }
+.gp-search input::placeholder { color: var(--g-tx3); }
+.gp-search input::-webkit-search-cancel-button { display: none; }
+.gp-results { position: absolute; left: 0; right: 0; top: 64px; z-index: var(--z-pop); padding: 8px; border-radius: var(--g-r2); background: var(--s1); border: 1px solid var(--g-line); box-shadow: 0 24px 64px rgba(0,0,0,.5); display: grid; gap: 2px; max-height: min(60vh, 520px); overflow: auto; animation: gIn var(--m-in) var(--e-out); }
+.gr { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px; border-radius: 16px; text-align: left; transition: background var(--m-hover); }
+.gr:hover:not(:disabled), .gr:focus-visible { background: var(--g-el-hi); }
+.gr:disabled { opacity: .45; cursor: default; }
+.gr img, .gr > span:first-child { width: 96px; height: 36px; border-radius: 8px; object-fit: cover; flex: none; background: var(--s2); }
+.gr-t { display: grid; font-weight: 500; line-height: 20px; min-width: 0; }
+.gr-t small { color: var(--g-tx3); font-size: 13px; line-height: 18px; }
+.gr-manual { color: var(--g-tx2); padding-left: 16px; }
+.gr-note { padding: 12px 16px; color: var(--g-tx2); font-size: 13px; }
+
+/* фильтры */
+.gp-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin: 48px 0 24px; }
+.gp-seg { display: flex; gap: 4px; padding: 4px; border-radius: var(--g-pill); background: var(--g-el); border: 1px solid var(--g-line); overflow-x: auto; scrollbar-width: none; }
+.gp-seg button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: var(--g-pill); font-weight: 500; font-size: 14px; color: var(--g-tx2); white-space: nowrap; transition: background var(--m-hover), color var(--m-hover); }
+.gp-seg button:hover { color: var(--tx); }
+.gp-seg button b { font-weight: 500; color: var(--g-tx3); font-size: 13px; }
+.gp-seg button:is([aria-selected="true"], [aria-pressed="true"]) { background: var(--tx); color: var(--bg); }
+.gp-seg button:is([aria-selected="true"], [aria-pressed="true"]) b { color: color-mix(in srgb, var(--bg) 60%, transparent); }
+.gp-seg.sm button { height: 36px; padding: 0 14px; }
+.gp-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.gp-chips button { height: 40px; padding: 0 16px; border-radius: var(--g-pill); border: 1px solid var(--g-line); font-weight: 500; font-size: 14px; color: var(--g-tx2); transition: background var(--m-hover), color var(--m-hover), border-color var(--m-hover); }
+.gp-chips button:hover { color: var(--tx); background: var(--g-el); }
+.gp-chips button[aria-pressed="true"] { color: var(--tx); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); }
+
+/* ---------- карточки ---------- */
+.gp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 24px; }
+.gc { display: flex; flex-direction: column; border-radius: var(--g-r1); background: var(--g-card); border: 1px solid var(--g-line); padding: 8px; }
+.gc-cover { position: relative; display: block; aspect-ratio: 460 / 215; border-radius: var(--g-r2); overflow: hidden; background: var(--s2); }
+.gc-cover img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity var(--m-hover); }
+.gc-cover:hover img { opacity: .85; }
+.gc-ph { position: absolute; inset: 0; display: grid; place-items: center; font: 800 48px/1 var(--f-head); color: var(--g-tx3); }
+.gc-st { position: absolute; left: 12px; top: 12px; height: 28px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: var(--g-pill); font-size: 13px; font-weight: 500; background: rgba(0,0,0,.6); color: #fff; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.gc-st.st-playing { background: var(--acc); color: var(--on-acc); }
+.gc-body { display: flex; flex-direction: column; gap: 8px; padding: 16px 16px 8px; flex: 1; }
+.gc-body h3 { font-size: 20px; line-height: 26px; font-weight: 800; }
+.gc-body h3 button { text-align: left; }
+.gc-meta { color: var(--g-tx2); font-size: 13px; line-height: 18px; }
+.gc-foot { margin-top: auto; padding-top: 8px; display: flex; align-items: center; gap: 8px; }
+
+/* переключатели «Хочу» и «Есть у меня»: акцент — только у включённого «Хочу» */
+.gp-tog { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: var(--g-pill); background: var(--g-el-hi); font-weight: 500; font-size: 14px; transition: background var(--m-hover), color var(--m-hover); }
+.gp-tog:hover { background: color-mix(in srgb, var(--tx) 16%, transparent); }
+.gp-tog b { font-weight: 600; font-size: 13px; }
+.gp-tog.on { background: var(--acc); color: var(--on-acc); }
+.gp-tog.ghosty { background: none; border: 1px solid var(--g-line); color: var(--g-tx2); }
+.gp-tog.ghosty.on { color: var(--tx); border-color: color-mix(in srgb, var(--tx) 30%, transparent); background: none; }
+.faces { display: flex; margin-left: auto; }
+.faces > * { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--sheetA); margin-left: -8px; object-fit: cover; background: var(--s3); display: grid; place-items: center; font: normal 600 11px/1 var(--g-f); color: var(--tx); }
+
+.gp-empty { padding: 64px 0; text-align: center; color: var(--g-tx2); }
+
+/* ---------- шторка игры ---------- */
+.gp-sheet { margin: 0 0 0 auto; height: 100dvh; max-height: none; max-width: none; width: min(480px, 100vw); padding: 8px; border: 0; background: none; color: var(--tx); }
+.gp-sheet[open] { animation: shIn var(--m-panel) var(--e-sheet); }
+.gp-sheet::backdrop { background: rgba(0,0,0,.6); }
+.sh-in { position: relative; height: 100%; overflow: auto; border-radius: var(--g-r1); background: var(--g-card); border: 1px solid var(--g-line); padding: 8px 8px 24px; }
+.sh-cover { width: 100%; aspect-ratio: 460 / 215; object-fit: cover; border-radius: var(--g-r2); display: block; }
+.sh-x { position: absolute; right: 16px; top: 16px; z-index: 1; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.6); color: #fff; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.sh-in > :not(.sh-cover, .sh-x) { margin-inline: 16px; }
+.sh-in h2 { margin-top: 24px; font-size: 32px; line-height: 38px; font-weight: 800; padding-right: 48px; }
+.sh-meta { margin-top: 8px; color: var(--g-tx2); font-size: 13px; line-height: 18px; }
+.sh-desc { margin-top: 16px; color: var(--g-tx2); }
+.sh-block { margin-top: 24px; display: grid; gap: 8px; justify-items: start; }
+.sh-label { font-size: 13px; line-height: 18px; color: var(--g-tx3); }
+.sh-step { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border-radius: var(--g-pill); background: var(--g-el); border: 1px solid var(--g-line); }
+.sh-step button { width: 36px; height: 36px; border-radius: 50%; font-size: 18px; transition: background var(--m-hover); }
+.sh-step button:hover { background: var(--g-el-hi); }
+.sh-step b { min-width: 112px; text-align: center; font-weight: 500; }
+.sh-people { display: flex; flex-wrap: wrap; gap: 8px; }
+.sh-people > span { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 4px; border-radius: var(--g-pill); background: var(--g-el); font-size: 14px; }
+.sh-people :is(img, i) { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; background: var(--s3); display: grid; place-items: center; font: normal 600 11px/1 var(--g-f); }
+.sh-none { color: var(--g-tx2); }
+.sh-by { margin-top: 24px; font-size: 13px; color: var(--g-tx3); }
+.sh-actions { margin-top: 24px; display: flex; gap: 8px; flex-wrap: wrap; }
+.gp-btn { display: inline-flex; align-items: center; height: 48px; padding: 0 24px; border-radius: var(--g-pill); background: var(--tx); color: var(--bg); font-weight: 600; transition: opacity var(--m-hover); }
+.gp-btn:hover { opacity: .88; }
+.gp-btn.ghosty { background: none; color: var(--bad); border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); }
+
+@keyframes gIn { from { opacity: 0; transform: translateY(var(--m-shift)); } }
+@keyframes shIn { from { transform: translateX(24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .gp *, .gp-sheet { animation: none !important; } }
+
+@media (max-width: 640px) {
+  .gp-hero { padding: 24px 0 32px; }
+  .gp-filters { margin-top: 32px; }
+  .gp-sheet { width: 100vw; padding: 0; }
+  .sh-in { border-radius: 0; border: 0; }
+}
