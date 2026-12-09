@@ -38,12 +38,20 @@ function saveProfiles() {
   }, 300);
 }
 const PROFILE_GRADS = ['sunset', 'neon', 'gold', 'ice', 'rainbow'];
-const PROFILE_EFFECTS = ['none', 'glow', 'shimmer', 'pulse', 'glitch', 'wave', 'flicker', 'rainbow'];
-const PROFILE_FRAMES = ['none', 'accent', 'neon', 'gold', 'rainbow', 'fire', 'ice', 'toxic', 'holo'];
+const PROFILE_EFFECTS = ['none', 'glow', 'shimmer', 'pulse', 'glitch', 'wave', 'flicker', 'rainbow', 'gold', 'aurora']; // gold, aurora — из магазина
+const PROFILE_FRAMES = ['none', 'accent', 'neon', 'gold', 'rainbow', 'fire', 'ice', 'toxic', 'holo', 'plasma', 'crown']; // plasma, crown — из магазина
 const PROFILE_BANNERS = ['none', 'aurora', 'sunset', 'ocean', 'ember', 'night', 'live', 'stars'];
 const PROFILE_FONTS = ['default', 'unbounded', 'pixel', 'pacifico', 'russo'];
 const PROFILE_ICONS = ['', '👑', '🔥', '⭐', '🎤', '🎬', '💀', '👾', '🐸', '🌙', '⚡', '🍿', '🦄', '🎧'];
 const PROFILE_BADGES = ['', 'critic', 'hitmaker', 'taste', 'collector', 'singer', 'star', 'soul', 'quiz'];
+// баннер профиля: картинка только с хостов, которые отдаёт наш /img (постеры, обложки игр), видео — только трейлеры Steam
+function cleanCover(c) {
+  const img = String(c?.img || ''), video = String(c?.video || '');
+  let host = '';
+  try { host = new URL(img).hostname; } catch { return null; }
+  if (!img.startsWith('https://') || !IMG_HOSTS.has(host)) return null;
+  return { img: img.slice(0, 500), video: /^https:\/\/video\.[a-z]+\.steamstatic\.com\/[^\s"'<>]+\.(mp4|webm)(\?[^\s"'<>]*)?$/.test(video) ? video.slice(0, 500) : '' };
+}
 function cleanProfile(b) {
   const c = String(b.color || '');
   return {
@@ -55,6 +63,7 @@ function cleanProfile(b) {
     icon: PROFILE_ICONS.includes(b.icon) ? b.icon : '',
     badge: PROFILE_BADGES.includes(b.badge) ? b.badge : '',
     status: typeof b.status === 'string' ? b.status.trim().slice(0, 60) : '',
+    cover: cleanCover(b.cover),
   };
 }
 const REACTIONS = ['clap', 'fire', 'laugh', 'love', 'wow', 'skull', 'party', 'crow'];
@@ -168,7 +177,7 @@ function publicState(r) {
     elimActive: r.eliminated.length > 0 || runtime(r).series,
     karaoke: Boolean(r.karaoke), perfs: (r.perfs || []).slice(0, 40),
     hits: r.hits || [], reacts: r.reacts || {}, profiles,
-    coins: coinBalances(), bets: Object.entries(r.bets || {}).map(([pid, bt]) => ({ pid, ...bt })),
+    coins: coinBalances(), owned: ownedMap(), shop: SHOP, bets: Object.entries(r.bets || {}).map(([pid, bt]) => ({ pid, ...bt })),
     games: r.games || [], gameSpin: r.gameSpin || null, gameAngle: r.gameAngle || 0, gameHistory: r.gameHistory || [],
     // победителя серии не отдаём: только кто в ней и кто уже вылетел
     gameSeries: r.gameSeries ? { ids: r.gameSeries.ids, out: r.gameSeries.out } : null,
@@ -335,7 +344,8 @@ function saveWallets() {
     } catch (e) { console.error(`Не удалось сохранить ${WALLETS_FILE}: ${e.message}`); }
   }, 300);
 }
-const COIN_START = 50, COIN_DAY_CAP = 60, BET_MIN = 5, BET_MAX = 200, BET_EDGE = 0.9;
+// BET_ODDS_MAX: при 30 фильмах честный коэффициент аутсайдера ×25 — 10 монет превращались в 250, это четыре дневных потолка
+const COIN_START = 50, COIN_DAY_CAP = 60, BET_MIN = 5, BET_MAX = 200, BET_EDGE = 0.9, BET_ODDS_MAX = 5;
 const COIN = { seance: 10, myWin: 20, rated: 5, goodFilm: 15, quiz: 15, gameWin: 10 };
 const coinPid = pid => /^d\d+$/.test(pid || '');
 const mskDay = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
@@ -368,11 +378,11 @@ function move(pid, delta, reason) {
   saveWallets(); coinEvent(pid, delta, reason);
 }
 const coinBalances = () => Object.fromEntries(Object.entries(wallets).map(([pid, w]) => [pid, w.bal]));
-// коэффициент: шанс фильма в обычном режиме (chanceWeights) → 0,9 / шанс, не меньше ×1,1
+// коэффициент: шанс фильма в обычном режиме (chanceWeights) → 0,9 / шанс, от ×1,1 до ×5
 const betOdds = (W, filmId) => {
   const total = [...W.values()].reduce((a, x) => a + x, 0);
   const ch = total ? (W.get(filmId) || 0) / total : 0;
-  return ch ? Math.max(1.1, Math.round((BET_EDGE / ch) * 10) / 10) : 0;
+  return ch ? Math.min(BET_ODDS_MAX, Math.max(1.1, Math.round((BET_EDGE / ch) * 10) / 10)) : 0;
 };
 // ставки фиксируются на старте прокрута (на выбывании — первого в серии): ставка на фильм не с колеса возвращается
 function lockBets(r, list, W) {
@@ -396,6 +406,26 @@ function settleBets(r, winnerId) {
     delete r.bets[pid];
   }
   if (results.length) broadcast(r.id, { type: 'bets', results });
+}
+
+// ---------- магазин: покупки навсегда, wallets[pid].owned. Всё, что было бесплатным, бесплатным и осталось ----------
+const SHOP = {
+  cover: { price: 100, name: 'Баннер' },             // картинка сверху профиля: постер фильма или обложка игры
+  coverLive: { price: 250, name: 'Живой баннер' },   // трейлер игры без звука на месте баннера
+  'frame:plasma': { price: 80, name: 'Рамка «Плазма»' },
+  'frame:crown': { price: 80, name: 'Рамка «Корона»' },
+  'fx:gold': { price: 60, name: 'Эффект ника «Золото»' },
+  'fx:aurora': { price: 60, name: 'Эффект ника «Аврора»' },
+};
+const owns = (pid, item) => Boolean(wallets[pid]?.owned?.includes(item));
+const ownedMap = () => Object.fromEntries(Object.entries(wallets).filter(([, w]) => w.owned?.length).map(([pid, w]) => [pid, w.owned]));
+// платные рамки и эффекты без покупки и баннер без покупки не сохраняются: остаётся бесплатный вариант
+function paidOnly(pid, p) {
+  if (!owns(pid, 'frame:' + p.frame) && SHOP['frame:' + p.frame]) p.frame = 'none';
+  if (!owns(pid, 'fx:' + p.effect) && SHOP['fx:' + p.effect]) p.effect = 'none';
+  if (p.cover?.video && !owns(pid, 'coverLive')) p.cover = null;
+  if (p.cover && !owns(pid, 'cover') && !owns(pid, 'coverLive')) p.cover = null;
+  return p;
 }
 
 // перед каждой рассылкой лишние голоса снимаются: лимит меняется в нескольких местах (оценка, сброс оценок, выпадение)
@@ -1613,7 +1643,7 @@ async function api(req, res, url) {
         winTrack = { vid: t.vid, title: t.title, author: t.author };
       }
     }
-    profiles[pid] = { ...cleanProfile(b), winTrack, at: Date.now() };
+    profiles[pid] = { ...paidOnly(pid, cleanProfile(b)), winTrack, at: Date.now() };
     saveProfiles();
     for (const set of clients.values()) for (const c of set) send(c.res, { type: 'profiles', profiles });
     return json(res, 200, { ok: true });
@@ -2172,6 +2202,20 @@ async function api(req, res, url) {
     }
     queueEnrich(r);
     pushState(r); return json(res, 200, { added, merged, voted, series });
+  }
+
+  // покупка в магазине: монеты списываются, вещь остаётся навсегда
+  if (sub === 'shop' && m === 'POST') {
+    const pid = personKey(me, b);
+    if (!coinPid(pid)) return json(res, 403, { error: 'Магазин — для тех, кто вошёл через Discord' });
+    const key = str(b.item, 40), item = SHOP[key];
+    if (!item) return json(res, 404, { error: 'Такого в магазине нет' });
+    const w = wallet(pid);
+    if ((w.owned ||= []).includes(key)) return json(res, 409, { error: 'Уже куплено' });
+    if (w.bal < item.price) return json(res, 400, { error: `Не хватает монет: нужно ${item.price}` });
+    w.owned.push(key);
+    move(pid, -item.price, `Покупка: ${item.name}`);
+    pushState(r); return json(res, 200, { ok: true });
   }
 
   // ставка на следующий прокрут (на выбывании — на победителя серии): деньги списываются сразу, снять можно до старта

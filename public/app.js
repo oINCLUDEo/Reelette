@@ -2988,12 +2988,37 @@ function initRoom(roomId) {
   ];
 
   const PROFILE_COLORS = ['', '#FF5A6E', '#FF9F45', '#FFD54A', '#3DDC97', '#38BDF8', '#7C6BFF', '#C084FC', '#F472B6', 'grad:sunset', 'grad:neon', 'grad:gold', 'grad:ice', 'grad:rainbow'];
-  const PROFILE_EFFECTS = [['none', 'Без эффекта'], ['glow', 'Свечение'], ['shimmer', 'Перелив'], ['pulse', 'Пульс'], ['glitch', 'Глитч'], ['wave', 'Волна'], ['flicker', 'Неон'], ['rainbow', 'Радуга']];
+  const PROFILE_EFFECTS = [['none', 'Без эффекта'], ['glow', 'Свечение'], ['shimmer', 'Перелив'], ['pulse', 'Пульс'], ['glitch', 'Глитч'], ['wave', 'Волна'], ['flicker', 'Неон'], ['rainbow', 'Радуга'], ['gold', 'Золото'], ['aurora', 'Аврора']]; // два последних — из магазина
   const PROFILE_FONTS = [['default', 'Обычный'], ['unbounded', 'Unbounded'], ['pixel', 'Пиксель'], ['pacifico', 'Pacifico'], ['russo', 'Russo']];
   const PROFILE_ICONS = ['', '👑', '🔥', '⭐', '🎤', '🎬', '💀', '👾', '🐸', '🌙', '⚡', '🍿', '🦄', '🎧'];
-  const PROFILE_FRAMES = [['none', 'Без рамки'], ['accent', 'Акцент'], ['neon', 'Неон'], ['gold', 'Золото'], ['rainbow', 'Радуга'], ['fire', 'Огонь'], ['ice', 'Лёд'], ['toxic', 'Токсик'], ['holo', 'Голограмма']];
+  const PROFILE_FRAMES = [['none', 'Без рамки'], ['accent', 'Акцент'], ['neon', 'Неон'], ['gold', 'Золото'], ['rainbow', 'Радуга'], ['fire', 'Огонь'], ['ice', 'Лёд'], ['toxic', 'Токсик'], ['holo', 'Голограмма'], ['plasma', 'Плазма'], ['crown', 'Корона']]; // два последних — из магазина
   const PROFILE_BANNERS = [['none', 'Без фона'], ['aurora', 'Сияние'], ['sunset', 'Закат'], ['ocean', 'Океан'], ['ember', 'Угли'], ['night', 'Ночь'], ['live', 'Живое сияние'], ['stars', 'Звёзды']];
-  const PROFILE_DEFAULTS = { color: '', effect: 'none', frame: 'none', banner: 'none', font: 'default', icon: '', badge: '', status: '', winTrack: null };
+  const PROFILE_DEFAULTS = { color: '', effect: 'none', frame: 'none', banner: 'none', font: 'default', icon: '', badge: '', status: '', winTrack: null, cover: null };
+  // ---------- магазин (server.js SHOP): покупки навсегда; платная вещь без покупки в редакторе стоит с замком и ценой ----------
+  const shopItem = key => state?.shop?.[key];
+  const iOwn = key => (state?.owned?.[myPid()] || []).includes(key);
+  const calmFx = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('fx-lite');
+  // баннер профиля как в TikTok: картинка (постер, обложка игры) или трейлер игры без звука; без движения — только картинка
+  const coverHtml = (c, cls = 'profile-cover') => (c?.img ? `<div class="${cls}">${c.video && !calmFx()
+    ? `<video src="${esc(c.video)}" poster="${esc(pimg(c.img))}" autoplay muted loop playsinline></video>`
+    : `<img src="${esc(pimg(c.img))}" alt="">`}</div>` : '');
+  async function buyItem(key, pid) {
+    const it = shopItem(key);
+    if (!it) return false;
+    if (!confirm(`Купить «${it.name}» за ${it.price} монет?`)) return false;
+    try { await api(`/rooms/${roomId}/shop`, { method: 'POST', body: { item: key, cid: me.cid } }); }
+    catch (err) { toast(err.message, true); return false; }
+    // покупку видно сразу, не дожидаясь состояния комнаты
+    state.owned = { ...state.owned, [pid]: [...(state.owned?.[pid] || []), key] };
+    toast(`Куплено: ${it.name}`);
+    return true;
+  }
+  // опция эффекта или рамки: платная и не купленная — с замком и ценой, клик покупает и сразу выбирает
+  const paidOpt = (opt, kind, attr, k, on, inner, t) => {
+    const key = kind + ':' + k, it = shopItem(key);
+    if (!it || iOwn(key)) return opt(attr, k, on, inner, t, it ? ' paid' : '');
+    return opt('data-buy', key, false, inner, `${t} · ${it.price}`, ' locked');
+  };
   let profDraft = null, profEditing = false, profTab = 'nick';
   const profBase = pid => ({ ...PROFILE_DEFAULTS, ...prof(pid) });
   const profDirty = pid => profEditing && JSON.stringify({ ...PROFILE_DEFAULTS, ...profDraft }) !== JSON.stringify(profBase(pid));
@@ -3065,12 +3090,13 @@ function initRoom(roomId) {
     const card = $('#profileModal .profile-card');
     if (d.mine && profEditing) return renderProfileEditor(pid, name, d, card);
     const p = prof(pid);
-    card.className = 'modal-card profile-card' + (p.banner && p.banner !== 'none' ? ` bn-${p.banner}` : '');
+    card.className = 'modal-card profile-card' + (p.banner && p.banner !== 'none' ? ` bn-${p.banner}` : '') + (p.cover?.img ? ' has-cover' : '');
     const you = d.mine;
     const row = list => `<div class="poster-row">${list.slice(0, 8).map(f => `<i title="${esc(f.title)}" style="${posterStyle(f)}">${f.poster ? '' : initial(f.title)}</i>`).join('')}${list.length > 8 ? `<span>+${list.length - 8}</span>` : ''}</div>`;
     const sec = (title, list) => (list.length ? `<section class="profile-sec"><h3>${title}</h3>${row(list)}</section>` : '');
     const n = d.added.length, w = d.wins.length;
     body.innerHTML = `
+      ${coverHtml(p.cover)}
       <div class="profile-head">
         ${avaHtml(pid, name, p, d.avatar)}
         <div class="profile-id">
@@ -3107,19 +3133,53 @@ function initRoom(roomId) {
     const solids = PROFILE_COLORS.filter(c => !c.startsWith('grad:'));
     const grads = PROFILE_COLORS.filter(c => c.startsWith('grad:'));
     const colorOpt = c => opt('data-pc', c, (p.color || '') === c, `<i class="opt-sw" style="background:${c ? (c.startsWith('grad:') ? GRADS[c.slice(5)][0] : c) : 'var(--s3)'}">${c ? '' : '<svg viewBox="0 0 24 24"><path d="M6 6l12 12"/></svg>'}</i>`, '', ' opt-color');
-    const tabs = { nick: 'Ник', avatar: 'Аватар', profile: 'Профиль' };
+    const tabs = { nick: 'Ник', avatar: 'Аватар', profile: 'Профиль', shop: 'Магазин' };
+    // картинки для баннера: постеры фильмов комнаты (на колесе и выпавших) и обложки игр; трейлеры — у игр из Steam
+    const seenImg = new Set();
+    const coverPics = [...state.films, ...state.history.map(h => h.film)].filter(f => f.poster && !seenImg.has(f.poster) && seenImg.add(f.poster)).slice(0, 24).map(f => ({ img: f.poster, title: f.title }))
+      .concat((state.games || []).filter(g => g.cover).slice(0, 24).map(g => ({ img: g.cover, title: g.title })));
+    const coverLive = (state.games || []).filter(g => g.trailer && g.cover).slice(0, 24).map(g => ({ img: g.cover, video: g.trailer, title: g.title }));
+    const sameCover = c => (p.cover?.img || '') === (c?.img || '') && (p.cover?.video || '') === (c?.video || '');
+    const coverOpt = c => opt('data-pcover', c ? JSON.stringify({ img: c.img, video: c.video || '' }) : '', sameCover(c),
+      c ? `<span class="opt-cover"><img src="${esc(pimg(c.img))}" alt="" loading="lazy">${c.video ? '<i>▶</i>' : ''}</span>` : '<span class="opt-cover none"><svg viewBox="0 0 24 24"><path d="M6 6l12 12"/></svg></span>',
+      c ? c.title : 'Без баннера', ' opt-wide');
+    const buyCard = (key, about) => { const it = shopItem(key); return it ? `<div class="shop-card">${Coins.ICON}<span><b>${esc(it.name)}</b><small>${about}</small></span><button type="button" class="btn btn-primary sm" data-buy="${key}">${it.price}</button></div>` : ''; };
+    const coverPane = `
+        <section class="pe-group"><h4>Баннер <span class="m">картинка сверху профиля</span></h4>
+          ${iOwn('cover') || iOwn('coverLive')
+            ? `<div class="opt-grid covers">${coverOpt(null)}${coverPics.map(coverOpt).join('')}</div>`
+            : buyCard('cover', 'постер любого фильма или обложка игры из комнаты')}
+          ${iOwn('coverLive')
+            ? (coverLive.length ? `<h5>Живые</h5><div class="opt-grid covers">${coverLive.map(coverOpt).join('')}</div>` : '<p class="note">Живые баннеры — трейлеры игр из Steam со страницы «Во что играем». Пока таких игр нет.</p>')
+            : buyCard('coverLive', 'трейлер игры без звука вместо картинки')}</section>`;
+    // магазин: всё сразу, с превью; купленное — отметкой
+    const shopPreview = key => {
+      const [kind, v] = key.split(':');
+      if (kind === 'frame') return `<span class="opt-ava-wrap">${avaHtml(pid, name, { ...p, frame: v }, d.avatar, 'opt-ava')}</span>`;
+      if (kind === 'fx') return `<span class="opt-sample">${sample({ effect: v })}</span>`;
+      // в комнате без постеров вместо картинки — заглушка-градиент, а не значок битой картинки
+      const pic = coverPics[0]?.img;
+      return `<span class="opt-cover${pic ? '' : ' blank'}">${pic ? `<img src="${esc(pimg(pic))}" alt="">` : ''}${key === 'coverLive' ? '<i>▶</i>' : ''}</span>`;
+    };
+    const shopPane = `
+        <section class="pe-group"><h4>Монеты <span class="m">${Coins.fmt(state.coins?.[pid] ?? 0)} на счету · капают за сеансы, оценки и ставки</span></h4>
+          <div class="opt-grid wide shop-grid">${Object.entries(state.shop || {}).map(([key, it]) => iOwn(key)
+            ? opt('data-ptab', key.startsWith('frame') ? 'avatar' : key.startsWith('fx') ? 'nick' : 'profile', false, shopPreview(key), `${it.name} · куплено`, ' paid')
+            : opt('data-buy', key, false, shopPreview(key), `${it.name} · ${it.price}`, ' locked')).join('')}</div>
+          <p class="note">Всё, что было бесплатным, бесплатным и осталось. Купленное навсегда ваше и выбирается в своём разделе.</p></section>`;
     const panes = {
       nick: `
         <section class="pe-group"><h4>Цвет</h4>
           <div class="opt-grid colors">${solids.map(colorOpt).join('')}</div>
           <h5>Градиенты</h5>
           <div class="opt-grid colors">${grads.map(colorOpt).join('')}</div></section>
-        <section class="pe-group"><h4>Эффект</h4><div class="opt-grid wide">${PROFILE_EFFECTS.map(([k, t]) => opt('data-pe', k, p.effect === k, `<span class="opt-sample">${sample({ effect: k })}</span>`, t)).join('')}</div></section>
+        <section class="pe-group"><h4>Эффект</h4><div class="opt-grid wide">${PROFILE_EFFECTS.map(([k, t]) => paidOpt(opt, 'fx', 'data-pe', k, p.effect === k, `<span class="opt-sample">${sample({ effect: k })}</span>`, t)).join('')}</div></section>
         <section class="pe-group"><h4>Шрифт</h4><div class="opt-grid wide">${PROFILE_FONTS.map(([k, t]) => opt('data-pn', k, (p.font || 'default') === k, `<span class="opt-sample">${sample({ font: k })}</span>`, t)).join('')}</div></section>
         <section class="pe-group"><h4>Значок у ника</h4><div class="opt-grid icons">${PROFILE_ICONS.map(ic => opt('data-pi', ic, (p.icon || '') === ic, `<span class="opt-ico">${ic || '<svg viewBox="0 0 24 24"><path d="M6 6l12 12"/></svg>'}</span>`, '')).join('')}</div></section>`,
       avatar: `
-        <section class="pe-group"><h4>Рамка</h4><div class="opt-grid wide">${PROFILE_FRAMES.map(([k, t]) => opt('data-pf', k, p.frame === k, `<span class="opt-ava-wrap">${avaHtml(pid, name, { ...p, frame: k }, d.avatar, 'opt-ava')}</span>`, t)).join('')}</div></section>`,
-      profile: `
+        <section class="pe-group"><h4>Рамка</h4><div class="opt-grid wide">${PROFILE_FRAMES.map(([k, t]) => paidOpt(opt, 'frame', 'data-pf', k, p.frame === k, `<span class="opt-ava-wrap">${avaHtml(pid, name, { ...p, frame: k }, d.avatar, 'opt-ava')}</span>`, t)).join('')}</div></section>`,
+      shop: shopPane,
+      profile: `${account.user ? coverPane : ''}
         <section class="pe-group"><h4>Фон</h4><div class="opt-grid wide">${PROFILE_BANNERS.map(([k, t]) => opt('data-pb', k, p.banner === k, `<span class="opt-bn bn-box bn-${k}"></span>`, t)).join('')}</div></section>
         <section class="pe-group"><h4>Бейдж у ника <span class="m">из полученных</span></h4>
           ${d.earned.length ? `<div class="opt-grid wide">${opt('data-pbadge', '', !p.badge, '<span class="opt-ico"><svg viewBox="0 0 24 24"><path d="M6 6l12 12"/></svg></span>', 'Не показывать')}${d.earned.map(b => opt('data-pbadge', b.id, p.badge === b.id, `<span class="opt-ico badge-ico"><svg viewBox="0 0 24 24">${b.icon}</svg></span>`, b.name)).join('')}</div>` : '<p class="note">Пока нет полученных бейджей. Как их получить — в профиле, по наведению на бейдж.</p>'}</section>
@@ -3132,11 +3192,12 @@ function initRoom(roomId) {
     $('#profileBody').innerHTML = `
       <div class="pe-top">
         <div class="pe-bar"><button type="button" class="pe-back" data-pback><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>Назад</button><h2>Оформление</h2></div>
-        <div class="pe-preview bn-box${p.banner && p.banner !== 'none' ? ` bn-${p.banner}` : ''}">
+        <div class="pe-preview bn-box${p.banner && p.banner !== 'none' ? ` bn-${p.banner}` : ''}${p.cover?.img ? ' has-cover' : ''}">
+          ${coverHtml(p.cover, 'pe-cover')}
           ${avaHtml(pid, name, p, d.avatar)}
           <div class="profile-id"><h3>${nick(pid, name, p)}</h3>${p.status ? `<p class="profile-status">${esc(p.status)}</p>` : '<p class="profile-status m">Без статуса</p>'}</div>
         </div>
-        <div class="tabs pe-tabs" id="peTabs" role="tablist"><span class="tabs-ind"></span>${Object.entries(tabs).map(([k, t]) => `<button type="button" role="tab" data-ptab="${k}" class="${profTab === k ? 'on' : ''}" aria-selected="${profTab === k}">${t}</button>`).join('')}</div>
+        <div class="tabs pe-tabs" id="peTabs" role="tablist"><span class="tabs-ind"></span>${Object.entries(tabs).filter(([k]) => k !== 'shop' || account.user).map(([k, t]) => `<button type="button" role="tab" data-ptab="${k}" class="${profTab === k ? 'on' : ''}" aria-selected="${profTab === k}">${t}</button>`).join('')}</div>
       </div>
       <div class="pe-body">${panes[profTab]}</div>
       <div class="pe-foot"><button type="button" class="btn btn-ghost" data-pcancel>Отмена</button><button type="button" class="btn btn-primary" data-psave>Сохранить</button></div>`;
@@ -3188,7 +3249,13 @@ function initRoom(roomId) {
     if (t.matches('[data-pback]')) { if (profDirty(pid) && !confirmDiscard()) return; profEditing = false; profDraft = profBase(pid); return renderProfile(pid, name); }
     if (t.matches('[data-pcancel]')) { profEditing = false; profDraft = profBase(pid); return renderProfile(pid, name); }
     if (t.dataset.ptab) { profTab = t.dataset.ptab; renderProfile(pid, name); $('#profileBody .pe-body').scrollTop = 0; return; }
-    if (t.dataset.pc !== undefined) profDraft.color = t.dataset.pc;
+    if (t.dataset.buy) {
+      if (!(await buyItem(t.dataset.buy, pid))) return;
+      const [kind, v] = t.dataset.buy.split(':');
+      if (kind === 'frame') profDraft.frame = v;
+      if (kind === 'fx') profDraft.effect = v;
+    } else if (t.dataset.pcover !== undefined) profDraft.cover = t.dataset.pcover ? JSON.parse(t.dataset.pcover) : null;
+    else if (t.dataset.pc !== undefined) profDraft.color = t.dataset.pc;
     else if (t.dataset.pe) profDraft.effect = t.dataset.pe;
     else if (t.dataset.pf) profDraft.frame = t.dataset.pf;
     else if (t.dataset.pb) profDraft.banner = t.dataset.pb;
@@ -3363,7 +3430,7 @@ function initRoom(roomId) {
   // ---------- монеты: кошелёк служебной строкой под голосами, ставки — в карточке фильма (анимации — coins.js) ----------
   const myCoins = () => state?.coins?.[myPid()] ?? 0;
   let coinBusy = 0; // до этого момента число в кошельке ведёт анимация, состояние комнаты его не трогает
-  const odds = (W, total, id) => { const ch = total ? (W.get(id) || 0) / total : 0; return ch ? Math.max(1.1, Math.round((0.9 / ch) * 10) / 10) : 0; };
+  const odds = (W, total, id) => { const ch = total ? (W.get(id) || 0) / total : 0; return ch ? Math.min(5, Math.max(1.1, Math.round((0.9 / ch) * 10) / 10)) : 0; }; // как betOdds на сервере
   const fmtOdds = x => '×' + String(x).replace('.', ',');
   function renderCoins() {
     const row = $('#myCoins');
@@ -3379,9 +3446,15 @@ function initRoom(roomId) {
     const title = id => state.films.find(f => f.id === id)?.title || 'фильм';
     row.querySelector('.bet-txt').textContent = mine ? ` · ${mine.amount} на «${title(mine.filmId)}»${mine.locked ? ' в игре' : ''}` : '';
     row.dataset.tt = 'Монеты капают сами: +10 за сеанс, +20 когда выпал ваш фильм, +5 за оценку фильма, +15 когда ваш фильм оценили на 8+, +15 за победу в «Угадай мелодию». Не больше 60 в день.'
-      + ' Тратятся на ставки: откройте фильм на колесе и поставьте на него. Коэффициент обратен шансу фильма, на шансы ставка не влияет.'
+      + ' Тратятся на ставки (откройте фильм на колесе) и в магазине оформления — нажмите на эту строку. Коэффициент ставки обратен шансу фильма, не больше ×5, на шансы ставка не влияет.'
       + (bets.length ? ` Ставки сейчас: ${bets.map(b => `${b.name} — ${b.amount} на «${title(b.filmId)}»`).join(', ')}.` : '');
   }
+  $('#myCoins').addEventListener('click', () => {
+    if (!account.user) return;
+    openProfile(myPid(), account.user.name);
+    profEditing = true; profTab = 'shop'; profDraft = profBase(myPid());
+    renderProfile(myPid(), account.user.name);
+  });
   function onCoins(msg) {
     const row = $('#myCoins'), n = row.querySelector('.coin-n');
     if (!n || !account.user) return;

@@ -567,7 +567,7 @@ body[data-stage="final"] .room-bg .tug { opacity: .95; }
 .my-votes .dots i.bn.on { background: var(--acc-hi); box-shadow: none; }
 .my-votes .dots i:not(.bn) + i.bn { margin-left: 4px; }
 /* ---------- монеты (coins.js): кошелёк — та же служебная строка, что «Ваши голоса» ---------- */
-.my-coins { position: relative; cursor: help; outline-offset: 0; }
+.my-coins { position: relative; cursor: pointer; outline-offset: 0; }
 .my-coins:hover { background: var(--fill); }
 .my-coins .lb { overflow: hidden; }
 .my-coins .lbt { flex: none; }
@@ -1633,6 +1633,58 @@ html.fx-lite span:is(.frame-rainbow, .frame-holo)::after { content: ""; position
 .frame-gold { box-shadow: 0 0 0 2px #F5C542, 0 0 0 4px rgba(245,197,66,.25), 0 0 12px rgba(245,197,66,.55) !important; }
 .frame-rainbow.frame-rainbow { box-shadow: 0 0 0 2px #FF5A6E, 0 0 12px #FF5A6E; animation: fRainbow 4s linear infinite; }
 @keyframes fRainbow { 0% { box-shadow: 0 0 0 2px #FF5A6E, 0 0 12px #FF5A6E; } 25% { box-shadow: 0 0 0 2px #FFD54A, 0 0 12px #FFD54A; } 50% { box-shadow: 0 0 0 2px #3DDC97, 0 0 12px #3DDC97; } 75% { box-shadow: 0 0 0 2px #38BDF8, 0 0 12px #38BDF8; } 100% { box-shadow: 0 0 0 2px #FF5A6E, 0 0 12px #FF5A6E; } }
+
+/* рамки из магазина. Плазма — кольцо переливается пурпурным, голубым и фиолетовым, свечение дышит; корона — двойное золото с искрой */
+.frame-plasma.frame-plasma { box-shadow: 0 0 0 2px #E879F9, 0 0 14px #E879F9; animation: fPlasma 2.6s linear infinite; }
+@keyframes fPlasma {
+  0%, 100% { box-shadow: 0 0 0 2px #E879F9, 0 0 0 4px rgba(232,121,249,.25), 0 0 14px #E879F9; }
+  33% { box-shadow: 0 0 0 2px #22D3EE, 0 0 0 4px rgba(34,211,238,.25), 0 0 20px #22D3EE; }
+  66% { box-shadow: 0 0 0 2px #8B5CF6, 0 0 0 4px rgba(139,92,246,.25), 0 0 14px #8B5CF6; }
+}
+.frame-crown.frame-crown { box-shadow: 0 0 0 2px #FFE08A, 0 0 0 4px #B7791F, 0 0 0 5px #FFE08A, 0 0 16px rgba(255,200,60,.55); animation: fCrown 3.2s ease-in-out infinite; }
+@keyframes fCrown { 50% { box-shadow: 0 0 0 2px #FFF4CC, 0 0 0 4px #D69E2E, 0 0 0 5px #FFF4CC, 0 0 26px rgba(255,210,90,.8); } }
+html.fx-lite :is(.frame-plasma, .frame-crown) { animation: none; }
+@media (prefers-reduced-motion: reduce) { :is(.frame-plasma, .frame-crown) { animation: none; } }
+/* эффекты ника из магазина: золото — металл с бегущим бликом; аврора — медленное сияние голубой → фиолетовый → розовый */
+.nick.fx-gold { background: linear-gradient(110deg, #B7791F 20%, #FFE08A 40%, #FFF8DC 48%, #FFE08A 56%, #B7791F 80%) 50% 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 0 6px rgba(255,200,60,.35)); animation: nGold 3.4s linear infinite; }
+@keyframes nGold { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.nick.fx-aurora { background: linear-gradient(90deg, #22D3EE, #8B5CF6, #F472B6, #22D3EE) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 0 8px rgba(139,92,246,.45)); animation: nAurora 8s ease-in-out infinite alternate; }
+@keyframes nAurora { to { background-position: 100% 0; } }
+html.fx-lite .nick:is(.fx-gold, .fx-aurora) { animation: none; }
+@media (prefers-reduced-motion: reduce) { .nick:is(.fx-gold, .fx-aurora) { animation: none; } }
+
+/* баннер профиля как в TikTok: во всю ширину карточки сверху, низ растворяется в карточке, аватар заходит на него */
+.profile-cover { position: relative; margin: -24px -24px 0; height: 160px; border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; overflow: hidden; background: var(--s2); }
+.profile-cover :is(img, video) { width: 100%; height: 100%; object-fit: cover; display: block; }
+.profile-cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 45%, var(--sheetB) 100%); pointer-events: none; }
+.profile-card.has-cover::before { display: none; }
+.profile-card.has-cover .profile-head { margin-top: -56px; z-index: 1; }
+@media (max-width: 640px) { .profile-cover { margin: -16px -16px 0; height: 128px; } .profile-card.has-cover .profile-head { margin-top: -48px; } }
+/* превью в редакторе: баннер — фоном под аватаром и ником */
+.pe-preview .pe-cover { position: absolute; inset: 0; }
+.pe-preview .pe-cover :is(img, video) { width: 100%; height: 100%; border-radius: 0; object-fit: cover; display: block; }
+.pe-preview .pe-cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--s1) 85%, transparent), color-mix(in srgb, var(--s1) 30%, transparent)); }
+/* выбор баннера: широкие превью 16:9 */
+.opt-grid.covers { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
+.opt.opt-wide { padding: 6px 6px 8px; gap: 6px; }
+.opt-cover { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--s2); color: var(--tx3); }
+.opt-cover img { width: 100%; height: 100%; object-fit: cover; }
+.opt-cover i { position: absolute; right: 6px; bottom: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: normal 9px/1 var(--f-ui); background: rgba(0,0,0,.6); color: #fff; }
+/* платное: не купленное — с замком и ценой, купленное — золотой каёмкой */
+.opt.locked { opacity: .72; }
+.opt.locked:hover { opacity: 1; }
+.opt.locked small::before { content: "🔒 "; }
+.opt.paid:not(.on) { border-color: rgba(255,200,60,.35); }
+.opt-grid.shop-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.shop-grid .opt { height: auto; min-height: 112px; }
+.shop-grid .opt small { white-space: normal; }
+.opt-cover.blank { background: linear-gradient(135deg, #22D3EE55, #8B5CF677, #F472B655); }
+.shop-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--s1); border: 1px solid var(--bd); }
+.shop-card + .shop-card { margin-top: 8px; }
+.shop-card .coin-ico { width: 20px; height: 20px; }
+.shop-card > span { display: grid; flex: 1; min-width: 0; }
+.shop-card small { color: var(--tx3); font-size: 13px; }
+.shop-card .btn { height: 36px; padding: 0 16px; font-size: 14px; }
 
 /* ---------- профиль: фон, статус, бейджи, редактор ---------- */
 .profile-card.bn-aurora::before, .bn-box.bn-aurora { height: 170px; background: radial-gradient(60% 120% at 20% 0%, rgba(34,211,238,.45), transparent 70%), radial-gradient(60% 120% at 80% 0%, rgba(168,85,247,.5), transparent 70%); }
