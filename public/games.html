@@ -25,10 +25,13 @@
 <main class="gp-wrap">
   <section class="gp-hero">
     <h1>Во что играем</h1>
-    <p class="gp-lead">Общий список игр компании. Добавляйте из Steam, отмечайте, во что хотите играть.</p>
+    <p class="gp-lead">Общий список игр компании. Добавляйте из Steam и не только, отмечайте, во что хотите играть.</p>
     <p class="gp-stats" id="stats"></p>
   </section>
 
+  <!-- на широком экране две колонки: колесо слева и стоит на месте, список справа -->
+  <div class="gp-cols">
+  <aside class="gp-aside">
   <section class="gp-spin" aria-label="Колесо игр">
     <div class="sp-copy">
       <h2>Не можете выбрать?</h2>
@@ -45,11 +48,13 @@
       </div>
     </div>
   </section>
+  </aside>
 
+  <div class="gp-main">
   <section class="gp-add" aria-label="Добавить игру">
     <div class="gp-search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-      <input id="q" type="search" placeholder="Найти игру в Steam" autocomplete="off" maxlength="100" aria-controls="results" aria-expanded="false">
+      <input id="q" type="search" placeholder="Найти игру: Steam и не только" autocomplete="off" maxlength="100" aria-controls="results" aria-expanded="false">
     </div>
     <div class="gp-results" id="results" role="listbox" hidden></div>
   </section>
@@ -64,6 +69,8 @@
 
   <section class="gp-grid" id="grid" aria-live="polite"></section>
   <p class="gp-empty" id="empty" hidden></p>
+  </div>
+  </div>
 </main>
 
 <dialog class="gp-sheet" id="sheet" aria-labelledby="shTitle">

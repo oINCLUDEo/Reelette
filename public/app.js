@@ -1164,6 +1164,10 @@ function initRoom(roomId) {
     } else if (msg.type === 'cancel') {
       dropSpin();
       toast(msg.by ? `${msg.by} отменил(а) прокрут` : 'Прокрут отменён');
+    } else if (msg.type === 'coins') {
+      onCoins(msg);
+    } else if (msg.type === 'bets') {
+      showBets(msg.results);
     } else if (msg.type === 'music-skip') {
       toast(`«${msg.title}» нельзя проиграть на сайте, включаю следующий`, true);
     } else if (msg.type === 'deleted') {
@@ -1786,6 +1790,7 @@ function initRoom(roomId) {
     // голоса — служебной строкой: точки (бонусные — контуром), «осталось/всего», объяснение в подсказке
     const vLeft = Math.max(0, vMax - used);
     setHTML($('#myVotes'), `<span class="lb">Ваши голоса<span class="dots">${Array.from({ length: vMax }, (_, i) => `<i class="${i < vLeft ? 'on' : ''}${i >= R.votes ? ' bn' : ''}"></i>`).join('')}</span></span><span class="n">${vLeft}/${vMax}</span><span class="ac"><i class="q">?</i></span>`);
+    renderCoins();
     $('#myVotes').dataset.tt = `Сердечко у фильма — ваш голос: около +${R.points ?? 4}% колеса этому фильму, на фильм не больше одного своего.${vLeft ? '' : ' Голос можно снять и отдать другому.'}`
       + (vWin > 0 ? ` +${vWin} ${plural(vWin, 'голос', 'голоса', 'голосов')} за ${vWin >= 4 ? 'оценку 10' : 'хорошую оценку'} вашего фильма.` : vWin < 0 ? ` На ${-vWin} ${plural(-vWin, 'голос', 'голоса', 'голосов')} меньше за низкую оценку вашего фильма.` : '');
 
@@ -3355,6 +3360,93 @@ function initRoom(roomId) {
     if (h) showDetail(h.film, true, h);
   }
 
+  // ---------- монеты: кошелёк служебной строкой под голосами, ставки — в карточке фильма (анимации — coins.js) ----------
+  const myCoins = () => state?.coins?.[myPid()] ?? 0;
+  let coinBusy = 0; // до этого момента число в кошельке ведёт анимация, состояние комнаты его не трогает
+  const odds = (W, total, id) => { const ch = total ? (W.get(id) || 0) / total : 0; return ch ? Math.max(1.1, Math.round((0.9 / ch) * 10) / 10) : 0; };
+  const fmtOdds = x => '×' + String(x).replace('.', ',');
+  function renderCoins() {
+    const row = $('#myCoins');
+    if (!row.firstChild) row.innerHTML = `<span class="lb">${Coins.ICON}<span class="lbt">Монеты</span><span class="bet-txt"></span></span><span class="n coin-n"></span><span class="ac"><i class="q">?</i></span>`;
+    const n = row.querySelector('.coin-n');
+    if (!account.user) {
+      n.textContent = '—'; delete n.dataset.v;
+      row.dataset.tt = 'Монеты и ставки — у тех, кто вошёл через Discord: они общие для всех комнат и не потеряются вместе с браузером.';
+      return;
+    }
+    if (Date.now() > coinBusy) Coins.roll(n, myCoins());
+    const bets = state.bets || [], mine = bets.find(b => b.pid === myPid());
+    const title = id => state.films.find(f => f.id === id)?.title || 'фильм';
+    row.querySelector('.bet-txt').textContent = mine ? ` · ${mine.amount} на «${title(mine.filmId)}»${mine.locked ? ' в игре' : ''}` : '';
+    row.dataset.tt = 'Монеты капают сами: +10 за сеанс, +20 когда выпал ваш фильм, +5 за оценку фильма, +15 когда ваш фильм оценили на 8+, +15 за победу в «Угадай мелодию». Не больше 60 в день.'
+      + ' Тратятся на ставки: откройте фильм на колесе и поставьте на него. Коэффициент обратен шансу фильма, на шансы ставка не влияет.'
+      + (bets.length ? ` Ставки сейчас: ${bets.map(b => `${b.name} — ${b.amount} на «${title(b.filmId)}»`).join(', ')}.` : '');
+  }
+  function onCoins(msg) {
+    const row = $('#myCoins'), n = row.querySelector('.coin-n');
+    if (!n || !account.user) return;
+    const { delta, reason, bal } = msg;
+    Coins.note(row, delta, reason);
+    // возвраты и перенос ставки — тихо, без россыпи; заработок и выигрыш — монетки летят из колеса в кошелёк
+    const quiet = delta < 0 || /^Ставка (снята|вернулась|перенесена)/.test(reason);
+    if (quiet) {
+      Coins.roll(n, bal); Coins.bump(row, delta);
+      if (delta < 0 && settings.sound) Sfx.pay();
+      return;
+    }
+    const count = Math.min(10, Math.max(3, Math.round(delta / 5)));
+    const base = bal - delta;
+    coinBusy = Date.now() + 760 + count * 70 + 300;
+    const box = $('#wheelBox').getBoundingClientRect();
+    const x = box.width ? box.left + box.width / 2 : innerWidth / 2, y = box.width ? box.top + box.height / 2 : innerHeight / 2;
+    Coins.burst(x, y, row.querySelector('.coin-ico'), count, i => {
+      Coins.roll(n, base + Math.round(delta * (i + 1) / count));
+      if (i === 0) Coins.bump(row, delta);
+      if (settings.sound) Sfx.coin(i);
+    });
+  }
+  function betHtml(f, W, total) {
+    const k = odds(W, total, f.id);
+    if (!k) return '';
+    const bets = state.bets || [], mine = bets.find(b => b.pid === myPid());
+    const others = bets.filter(b => b.filmId === f.id && b.pid !== myPid());
+    const open = !state.spin && !state.elimActive && !state.series;
+    const what = settings.mode === 'elimination' ? 'на победу в серии' : 'на этот фильм';
+    let body;
+    if (!account.user) body = '<p class="m">Ставки — после входа через Discord.</p>';
+    else if (mine?.filmId === f.id) {
+      body = `<p>Ваша ставка <b>${mine.amount}</b> · выигрыш <b>${Math.floor(mine.amount * (mine.locked ? mine.odds : k))}</b>${mine.locked ? ' · в игре' : ''}</p>`
+        + (mine.locked ? '' : '<button class="btn btn-ghost sm" data-bet-cancel>Снять ставку</button>');
+    } else if (!open) body = '<p class="m">Ставки закрыты, пока крутится колесо или идёт выбывание.</p>';
+    else {
+      const have = myCoins() + (mine?.amount || 0);
+      const sums = [10, 25, 50, 100].filter(a => a <= have);
+      body = sums.length
+        ? `<div class="bet-sums">${sums.map(a => `<button class="btn btn-ghost sm" data-bet="${a}">${a}<span class="m">→ ${Math.floor(a * k)}</span></button>`).join('')}</div>`
+          + (mine ? `<p class="m">Ставка на «${esc(state.films.find(x => x.id === mine.filmId)?.title || '')}» перенесётся сюда.</p>` : '')
+        : '<p class="m">Не хватает монет: ставка от 10.</p>';
+    }
+    return `<div class="bet-box">
+      <div class="bet-head">${Coins.ICON}<b>Ставка ${what}</b><span>${fmtOdds(k)}</span></div>
+      ${body}
+      ${others.length ? `<p class="bet-others">Уже поставили: ${others.map(b => `${esc(b.name)} — ${b.amount}`).join(', ')}</p>` : ''}
+    </div>`;
+  }
+  async function placeBet(f, amount) {
+    try {
+      if (amount) await api(`/rooms/${roomId}/bet`, { method: 'POST', body: { filmId: f.id, amount, cid: me.cid } });
+      else await api(`/rooms/${roomId}/bet?cid=${encodeURIComponent(me.cid)}`, { method: 'DELETE' });
+    } catch (err) { toast(err.message, true); return; }
+    setTimeout(() => showDetail(state.films.find(x => x.id === f.id), false), 250);
+  }
+  function showBets(results) {
+    for (const r of results) {
+      const t = state.films.find(f => f.id === r.filmId)?.title || state.history.find(h => h.film.id === r.filmId)?.film.title || 'фильм';
+      if (r.pid === myPid()) { if (!r.payout) toast(`Ставка на «${t}» не сыграла`); }
+      else if (r.payout) toast(`${r.name} выиграл(а) ${r.payout} на ставке ${fmtOdds(r.odds)}`);
+    }
+  }
+
   function showDetail(f, fromHistory = false, h = null) {
     if (!f) return;
     detailHid = h?.hid || null;
@@ -3372,6 +3464,7 @@ function initRoom(roomId) {
         ${facts(f)}
         ${inWheel ? `<div class="facts"><span>Вес <b>${f.weight}</b></span><span>Голосов <b>${votes.length}</b></span><span>Шанс <b>${(W.get(f.id) / total * 100).toFixed(1)}%</b></span></div>` : ''}
         ${votersLine}
+        ${inWheel ? betHtml(f, W, total) : ''}
         ${h ? histRateHtml(h) : ''}
         <p>${f.overview ? esc(f.overview) : '<span class="muted">Описания нет.</span>'}</p>
         <div class="detail-actions">
@@ -3389,6 +3482,8 @@ function initRoom(roomId) {
       try { await api(`/rooms/${roomId}/history/${h.hid}?cid=${encodeURIComponent(me.cid)}`, { method: 'DELETE' }); closeModal('#filmModal'); toast('Фильм вернулся на колесо'); }
       catch (err) { toast(err.message, true); }
     });
+    $('#filmDetail [data-bet]').forEach(b => b.addEventListener('click', () => placeBet(f, Number(b.dataset.bet))));
+    $('#filmDetail [data-bet-cancel]')?.addEventListener('click', () => placeBet(f, 0));
     $('#filmDetail [data-rm]')?.addEventListener('click', async () => { await removeFilm(f.id); closeModal('#filmModal'); });
     $('#filmDetail [data-vote-detail]')?.addEventListener('click', async () => {
       await voteFilm(f.id);

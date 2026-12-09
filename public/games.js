@@ -181,6 +181,7 @@ document.addEventListener('click', e => {
     if (!confirm(`Удалить «${g.title}» из списка?`)) return;
     return act(async () => { await api(`/rooms/${roomId}/games/${openId}?cid=${encodeURIComponent(me.cid)}`, { method: 'DELETE' }); $('#sheet').close(); toast('Игра удалена'); });
   }
+  if (t.dataset.pcgw) return addGame({ pcgw: t.dataset.pcgw });
   if (t.dataset.add !== undefined) addGame(t.dataset.add ? { appid: Number(t.dataset.add) } : { title: $('#q').value.trim() });
 });
 $('#sheet').addEventListener('close', () => { openId = null; });
@@ -201,17 +202,25 @@ q.addEventListener('input', () => {
   if (text.length < 2) { showResults(''); return; }
   qTimer = setTimeout(async () => {
     const seq = ++qSeq;
-    showResults('<p class="gr-note">Ищем в Steam…</p>');
-    let list = [], err = '';
-    try { list = (await api('/steam?q=' + encodeURIComponent(text))).results; } catch (e) { err = e.message; }
+    showResults('<p class="gr-note">Ищем…</p>');
+    // Steam и PCGamingWiki (игры не из Steam) — параллельно; один не ответил — показываем другой
+    const [st, pw] = await Promise.allSettled([api('/steam?q=' + encodeURIComponent(text)), api('/pcgw?q=' + encodeURIComponent(text))]);
     if (seq !== qSeq) return;
-    const inList = new Set((state?.games || []).map(g => g.appid));
-    showResults(
-      (err ? `<p class="gr-note">${esc(err)}</p>` : '')
-      + list.map(x => `<button role="option" class="gr" data-add="${x.appid}" ${inList.has(x.appid) ? 'disabled' : ''}>
+    const steam = st.value?.results || [];
+    const nrm = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    const inSteam = new Set(steam.map(x => nrm(x.title)));
+    const other = (pw.value?.results || []).filter(x => !inSteam.has(nrm(x.title)));
+    const inList = new Set((state?.games || []).map(g => g.appid).filter(Boolean));
+    const titles = new Set((state?.games || []).map(g => nrm(g.title)));
+    const row = (attr, x, has, sub) => `<button role="option" class="gr" ${attr} ${has ? 'disabled' : ''}>
           ${x.cover ? `<img src="${esc(pimg(x.cover))}" alt="">` : '<span></span>'}
-          <span class="gr-t">${esc(x.title)}<small>${inList.has(x.appid) ? 'Уже в списке' : esc(x.price)}</small></span></button>`).join('')
-      + `<button role="option" class="gr gr-manual" data-add="">Добавить «${esc(text)}» без Steam</button>`);
+          <span class="gr-t">${esc(x.title)}<small>${has ? 'Уже в списке' : esc(sub)}</small></span></button>`;
+    showResults(
+      (st.status === 'rejected' ? `<p class="gr-note">${esc(st.reason.message)}</p>` : '')
+      + steam.map(x => row(`data-add="${x.appid}"`, x, inList.has(x.appid), x.price)).join('')
+      + (other.length ? '<p class="gr-group">Не из Steam</p>' : '')
+      + other.map(x => row(`data-pcgw="${esc(x.pcgw)}"`, x, titles.has(nrm(x.title)), 'PCGamingWiki')).join('')
+      + `<button role="option" class="gr gr-manual" data-add="">Добавить «${esc(text)}» просто по названию</button>`);
   }, 300);
 });
 q.addEventListener('keydown', e => {

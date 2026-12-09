@@ -566,6 +566,40 @@ body[data-stage="final"] .room-bg .tug { opacity: .95; }
 .my-votes .dots i.bn { background: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--acc-hi) 55%, transparent); }
 .my-votes .dots i.bn.on { background: var(--acc-hi); box-shadow: none; }
 .my-votes .dots i:not(.bn) + i.bn { margin-left: 4px; }
+/* ---------- монеты (coins.js): кошелёк — та же служебная строка, что «Ваши голоса» ---------- */
+.my-coins { position: relative; cursor: help; outline-offset: 0; }
+.my-coins:hover { background: var(--fill); }
+.my-coins .lb { overflow: hidden; }
+.my-coins .lbt { flex: none; }
+.my-coins .bet-txt { overflow: hidden; text-overflow: ellipsis; color: var(--tx3); margin-left: -4px; }
+.coin-ico { width: 16px; height: 16px; flex: none; color: var(--warn); stroke-width: 1.8; }
+.coin-n { display: inline-flex; transition: color .6s var(--e-out); }
+.my-coins.gain .coin-n { animation: coinGain 900ms var(--e-out); }
+.my-coins.spend .coin-n { animation: coinSpend 700ms var(--e-out); }
+@keyframes coinGain { 0%, 30% { color: var(--ok); } }
+@keyframes coinSpend { 0%, 30% { color: var(--tx3); } }
+/* прокрутка цифр: каждый разряд — окошко высотой в строку, старая цифра уезжает, новая въезжает */
+.roll-slot { position: relative; display: inline-block; overflow: hidden; height: 16px; }
+.roll-slot > span { display: block; }
+.roll-slot > .roll-old { position: absolute; inset: 0; }
+/* «+20 · Выпал ваш фильм» на месте названия строки */
+.coin-note { position: absolute; left: 8px; right: 88px; top: 0; height: 32px; display: flex; align-items: center; gap: 6px; min-width: 0; pointer-events: none; }
+.coin-note b { flex: none; color: var(--ok); }
+.coin-note.spend b { color: var(--tx); }
+.coin-note span { overflow: hidden; text-overflow: ellipsis; color: var(--tx2); }
+/* монетка в полёте: золотой кружок с бликом, поверх всего */
+.coin-fly { position: fixed; left: 0; top: 0; z-index: var(--z-toast); width: 16px; height: 16px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 35% 30%, #FFF3C4, #FFC83D 45%, #D9941A 100%); box-shadow: 0 0 0 1px rgba(120,70,0,.35) inset, 0 2px 8px rgba(255,180,40,.45); }
+/* ставка в карточке фильма */
+.bet-box { margin: 0 0 16px; padding: 12px 14px; border-radius: 16px; background: var(--ghost); border: 1px solid var(--ghost-bd); display: grid; gap: 8px; }
+.bet-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.bet-head span { margin-left: auto; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--warn); }
+.bet-box p { margin: 0; font-size: 14px; color: var(--tx2); }
+.bet-box p b { color: var(--tx); }
+.bet-sums { display: flex; gap: 8px; flex-wrap: wrap; }
+.bet-sums .btn { height: 36px; padding: 0 12px; gap: 6px; font-size: 14px; }
+.bet-sums .m { font-weight: 500; }
+.bet-others { font-size: 13px !important; }
 /* доли колеса по людям: кусок в цвете ника, ширина — доля; проценты — в шапках групп */
 .share-bar { flex: none; display: flex; gap: 2px; height: 4px; margin: -4px 8px 0; }
 .share-bar:empty { display: none; }

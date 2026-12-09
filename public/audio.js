@@ -123,6 +123,23 @@
     tone(t + 0.4, { freq: hz(48), type: 'sine', peak: 0.2, attack: 0.02, decay: 1.4 });
     noiseHit(t + 0.4, { freq: 6000, type: 'highpass', q: 0.5, peak: 0.06, decay: 0.8 });
   }
+  // ---- монеты (coins.js) ----
+  // монетка долетела до кошелька: короткий звон, каждая следующая на полтона выше (i), чтобы россыпь звучала лесенкой
+  function coin(i = 0) {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    tone(t, { freq: hz(88 + Math.min(i, 10)), type: 'sine', peak: 0.07, attack: 0.002, decay: 0.14 });
+    tone(t + 0.035, { freq: hz(95 + Math.min(i, 10)), type: 'sine', peak: 0.04, attack: 0.002, decay: 0.18 });
+  }
+  // оплата: мягкий двойной звон вверх по кварте с тёплым низом — в духе подтверждения оплаты с телефона, свой, не чужой файл
+  function pay() {
+    ac();
+    const t = ctx.currentTime + 0.02;
+    tone(t, { freq: hz(83), type: 'sine', peak: 0.16, attack: 0.004, decay: 0.32 });
+    tone(t + 0.09, { freq: hz(88), type: 'sine', peak: 0.18, attack: 0.004, decay: 0.6 });
+    tone(t + 0.09, { freq: hz(100), type: 'sine', peak: 0.03, attack: 0.01, decay: 0.4 });
+    tone(t, { freq: hz(64), type: 'triangle', peak: 0.05, attack: 0.01, decay: 0.5 });
+  }
   // шлепок: низкий удар и мокрый шум; роза — мягкий шелест
   function splat(kind) {
     ac();
@@ -212,7 +229,7 @@
   }
 
   window.Sfx = {
-    unlock: ac, tick, beep, win, out, splat, caw, heart,
+    unlock: ac, tick, beep, win, out, splat, caw, heart, coin, pay,
     analyser: () => analyser,
     spinStart, spinStop: () => spinStop(false),
     preload: load, songPlay, songFade,

@@ -168,6 +168,7 @@ function publicState(r) {
     elimActive: r.eliminated.length > 0 || runtime(r).series,
     karaoke: Boolean(r.karaoke), perfs: (r.perfs || []).slice(0, 40),
     hits: r.hits || [], reacts: r.reacts || {}, profiles,
+    coins: coinBalances(), bets: Object.entries(r.bets || {}).map(([pid, bt]) => ({ pid, ...bt })),
     games: r.games || [], gameSpin: r.gameSpin || null, gameAngle: r.gameAngle || 0, gameHistory: r.gameHistory || [],
     // победителя серии не отдаём: только кто в ней и кто уже вылетел
     gameSeries: r.gameSeries ? { ids: r.gameSeries.ids, out: r.gameSeries.out } : null,
@@ -317,6 +318,86 @@ function presence(roomId) {
   for (const c of clients.get(roomId) || []) if (!seen.has(c.cid)) seen.set(c.cid, { name: c.name, avatar: c.avatar, pid: c.pid });
   broadcast(roomId, { type: 'presence', people: [...seen.values()] });
 }
+// ---------- монеты: общие для всех комнат, data/wallets.json. Только у вошедших через Discord (pid «d…»):
+// у гостя профиль живёт в браузере, монеты легко потерять и накрутить. Капают сами за участие, с потолком за день;
+// тратятся на ставки. Ставка на шансы не влияет: коэффициент честный (обратный шансу) минус 10 % — так монеты не копятся бесконечно ----------
+const WALLETS_FILE = path.join(DATA_DIR, 'wallets.json');
+let wallets = {};
+try { wallets = JSON.parse(fs.readFileSync(WALLETS_FILE, 'utf8')); } catch { wallets = {}; }
+let walletsTimer = null;
+function saveWallets() {
+  clearTimeout(walletsTimer);
+  walletsTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(WALLETS_FILE + '.tmp', JSON.stringify(wallets));
+      fs.renameSync(WALLETS_FILE + '.tmp', WALLETS_FILE);
+    } catch (e) { console.error(`Не удалось сохранить ${WALLETS_FILE}: ${e.message}`); }
+  }, 300);
+}
+const COIN_START = 50, COIN_DAY_CAP = 60, BET_MIN = 5, BET_MAX = 200, BET_EDGE = 0.9;
+const COIN = { seance: 10, myWin: 20, rated: 5, goodFilm: 15, quiz: 15, gameWin: 10 };
+const coinPid = pid => /^d\d+$/.test(pid || '');
+const mskDay = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+function wallet(pid) {
+  if (!coinPid(pid)) return null;
+  if (!wallets[pid]) { wallets[pid] = { bal: COIN_START, day: '', today: 0 }; saveWallets(); }
+  return wallets[pid];
+}
+// личное событие: анимация начисления или списания у самого человека, во всех его вкладках и комнатах
+function coinEvent(pid, delta, reason) {
+  const w = wallets[pid];
+  for (const set of clients.values()) for (const c of set) if (c.pid === pid) send(c.res, { type: 'coins', delta, reason, bal: w?.bal || 0 });
+}
+// заработок: не больше COIN_DAY_CAP за московские сутки; выигрыш ставки и возвраты — мимо потолка (move)
+function earn(pid, amount, reason) {
+  const w = wallet(pid);
+  if (!w) return 0;
+  const day = mskDay();
+  if (w.day !== day) { w.day = day; w.today = 0; }
+  const got = Math.max(0, Math.min(amount, COIN_DAY_CAP - w.today));
+  if (!got) return 0;
+  w.today += got; w.bal += got;
+  saveWallets(); coinEvent(pid, got, reason);
+  return got;
+}
+function move(pid, delta, reason) {
+  const w = wallet(pid);
+  if (!w || !delta) return;
+  w.bal = Math.max(0, w.bal + delta);
+  saveWallets(); coinEvent(pid, delta, reason);
+}
+const coinBalances = () => Object.fromEntries(Object.entries(wallets).map(([pid, w]) => [pid, w.bal]));
+// коэффициент: шанс фильма в обычном режиме (chanceWeights) → 0,9 / шанс, не меньше ×1,1
+const betOdds = (W, filmId) => {
+  const total = [...W.values()].reduce((a, x) => a + x, 0);
+  const ch = total ? (W.get(filmId) || 0) / total : 0;
+  return ch ? Math.max(1.1, Math.round((BET_EDGE / ch) * 10) / 10) : 0;
+};
+// ставки фиксируются на старте прокрута (на выбывании — первого в серии): ставка на фильм не с колеса возвращается
+function lockBets(r, list, W) {
+  for (const [pid, bt] of Object.entries(r.bets || {})) {
+    if (bt.locked) continue;
+    const odds = list.some(f => f.id === bt.filmId) ? betOdds(W, bt.filmId) : 0;
+    if (!odds) { delete r.bets[pid]; move(pid, bt.amount, 'Ставка вернулась: фильма нет на колесе'); continue; }
+    bt.locked = true; bt.odds = odds;
+  }
+}
+// серию сбросили или отсчёт отменили — ставки снова открыты, коэффициент посчитается на следующем старте
+function unlockBets(r) { for (const bt of Object.values(r.bets || {})) { bt.locked = false; bt.odds = 0; } }
+function settleBets(r, winnerId) {
+  const results = [];
+  for (const [pid, bt] of Object.entries(r.bets || {})) {
+    if (!bt.locked) continue;
+    const win = bt.filmId === winnerId;
+    const payout = win ? Math.floor(bt.amount * bt.odds) : 0;
+    if (win) move(pid, payout, `Ставка сыграла ×${String(bt.odds).replace('.', ',')}`);
+    results.push({ pid, name: bt.name, filmId: bt.filmId, amount: bt.amount, odds: bt.odds, payout });
+    delete r.bets[pid];
+  }
+  if (results.length) broadcast(r.id, { type: 'bets', results });
+}
+
 // перед каждой рассылкой лишние голоса снимаются: лимит меняется в нескольких местах (оценка, сброс оценок, выпадение)
 function pushState(r) { trimVotes(r); save(); broadcast(r.id, { type: 'state', state: publicState(r) }); }
 
@@ -379,6 +460,7 @@ function startSpin(r, { mode, duration, auto, by, delay }) {
   const rt = runtime(r);
   // обычный режим: сектор = шанс победить; выбывание: сектор = шанс вылететь, стрелка выбивает именно по нему
   let W = chanceWeights(r, list);
+  if (mode === 'normal' || !r.eliminated.length) lockBets(r, list, W);
   let landed;
   if (mode === 'normal') {
     landed = pickWeighted(list, W);
@@ -426,6 +508,7 @@ function finishSpin(r, sid) {
     rt.series = false;
     recordWin(r, film, 'normal');
     broadcast(r.id, { type: 'result', mode: 'normal', film });
+    settleBets(r, film?.id);
     playWinTrack(r, film);
   } else {
     r.eliminated.push(s.filmId);
@@ -442,6 +525,7 @@ function finishSpin(r, sid) {
     broadcast(r.id, { type: 'result', mode: 'elimination', film, left: left.length });
     if (left.length === 1) {
       recordWin(r, left[0], 'elimination');
+      settleBets(r, left[0].id);
       r.plan = null;
       rt.series = false;
       broadcast(r.id, { type: 'result', mode: 'final', film: left[0] });
@@ -486,6 +570,9 @@ function recordWin(r, film, mode) {
   const live = r.films.find(x => x.id === film.id);
   if (live) live.votes = [];
   r.history = r.history.slice(0, MAX_HISTORY);
+  // монеты: автору выпавшего фильма и всем вошедшим через Discord, кто был в комнате
+  earn(author, COIN.myWin, 'Выпал ваш фильм');
+  for (const pid of new Set([...(clients.get(r.id) || [])].map(c => c.pid))) earn(pid, COIN.seance, 'Вы были на сеансе');
   if (r.webhook) postWebhook(r, film).catch(e => console.warn('webhook:', e.message));
 }
 
@@ -912,6 +999,7 @@ function quizFinish(r) {
     z.winner = top[0];
     r.quizWins ||= {};
     r.quizWins[top[0]] = (r.quizWins[top[0]] || 0) + 1;
+    earn(top[0], COIN.quiz, 'Победа в «Угадай мелодию»');
   }
   pushState(r);
 }
@@ -1277,6 +1365,7 @@ const IMG_HOSTS = new Set([
   // обложки игр Steam (страница «Во что играем»)
   'shared.akamai.steamstatic.com', 'cdn.akamai.steamstatic.com', 'shared.cloudflare.steamstatic.com',
   'cdn.cloudflare.steamstatic.com', 'shared.fastly.steamstatic.com', 'cdn.fastly.steamstatic.com',
+  'thumbnails.pcgamingwiki.com', 'images.pcgamingwiki.com',
 ]);
 const IMG_MAX = 8 * 1024 * 1024;
 // ошибку не кешируем нигде: следующая попытка должна снова сходить за картинкой
@@ -1360,6 +1449,29 @@ async function steamSearch(q) {
   return (d.items || []).filter(x => x.type === 'app').slice(0, 8).map(x => ({
     appid: x.id, title: x.name, cover: x.tiny_image || '',
     price: x.price ? (x.price.final ? Math.round(x.price.final / 100) + ' ₽' : 'Бесплатно') : 'Бесплатно',
+  }));
+}
+// Игры не из Steam (StarCraft, игры Battle.net, EA и т. д.): PCGamingWiki, ключ не нужен, но без User-Agent он отвечает 403.
+// Поиск даёт страницы с описанием и файлом обложки (вертикальная, как 600×900 у Steam)
+const PCGW = 'https://www.pcgamingwiki.com/w/api.php?format=json&action=query';
+const pcgwJSON = u => steamJSON(u); // тот же fetch с User-Agent и таймаутом
+async function pcgwSearch(q) {
+  const d = await pcgwJSON(`${PCGW}&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=8&gsrnamespace=0&redirects=1&prop=pageprops`);
+  const pages = Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index);
+  // обложка в pageprops — ссылка Special:Redirect/file/<имя>; настоящий адрес миниатюры — вторым запросом, сразу на все файлы
+  const fileOf = p => decodeURIComponent((p.pageprops?.image || '').match(/Special:Redirect\/file\/([^&]+)/)?.[1] || '').replace(/_/g, ' ');
+  const files = [...new Set(pages.map(fileOf).filter(Boolean))];
+  const thumbs = new Map();
+  if (files.length) {
+    const f = await pcgwJSON(`${PCGW}&prop=imageinfo&iiprop=url&iiurlwidth=600&titles=${encodeURIComponent(files.map(x => 'File:' + x).join('|'))}`);
+    for (const p of Object.values(f.query?.pages || {})) {
+      const u = p.imageinfo?.[0]?.thumburl || '';
+      if (/^https:\/\/(thumbnails|images)\.pcgamingwiki\.com\//.test(u)) thumbs.set(p.title.replace(/^File:/, '').replace(/_/g, ' '), u);
+    }
+  }
+  return pages.map(p => ({
+    pcgw: p.title, title: p.title, cover: thumbs.get(fileOf(p)) || '',
+    desc: str(p.pageprops?.description || '', 600),
   }));
 }
 // категории Steam: 1 для нескольких игроков, 9 кооператив, 36 PvP по сети, 38 кооператив по сети,
@@ -1465,6 +1577,7 @@ function gameWin(r, g) {
   r.gameSeries = null;
   if (g) {
     g.status = 'playing';
+    earn(g.addedById, COIN.gameWin, 'Победила ваша игра');
     r.gameHistory = [{ gid: g.id, title: g.title, by, at: Date.now() }, ...(r.gameHistory || [])].slice(0, 30);
     broadcast(r.id, { type: 'gameResult', game: g, by });
   }
@@ -1533,6 +1646,13 @@ async function api(req, res, url) {
     catch (e) { return json(res, 502, { error: `Steam не ответил (${e.message}). Добавьте игру вручную` }); }
   }
 
+  if (parts[0] === 'pcgw' && m === 'GET') {
+    const q = str(url.searchParams.get('q'), 100);
+    if (q.length < 2) return json(res, 200, { results: [] });
+    try { return json(res, 200, { results: await pcgwSearch(q) }); }
+    catch (e) { return json(res, 502, { error: `PCGamingWiki не ответил (${e.message})` }); }
+  }
+
   if (parts[0] !== 'rooms') return json(res, 404, { error: 'Нет такого метода' });
 
   if (parts.length === 1 && m === 'POST') {
@@ -1556,6 +1676,7 @@ async function api(req, res, url) {
     if (!c.pid) c.pid = 'g' + c.cid;
     if (!clients.has(r.id)) clients.set(r.id, new Set());
     clients.get(r.id).add(c);
+    wallet(c.pid);
     queueEnrich(r);
     send(res, { type: 'state', state: publicState(r), now: Date.now() });
     presence(r.id);
@@ -1590,7 +1711,7 @@ async function api(req, res, url) {
       if (r.spin) return json(res, 409, { error: 'Фильтры можно менять, когда колесо стоит' });
       r.filters = cleanFilters(b.filters);
       // набор фильмов изменился, серия на выбывание начинается заново
-      r.eliminated = []; r.plan = null;
+      r.eliminated = []; r.plan = null; unlockBets(r);
       const rt = runtime(r);
       rt.series = false; clearTimeout(rt.next); rt.next = null;
     }
@@ -1630,6 +1751,7 @@ async function api(req, res, url) {
     if (r.spin && Date.now() < r.spin.startedAt) {
       clearTimeout(rt.finish); rt.finish = null;
       r.spin = null;
+      if (!r.eliminated.length) unlockBets(r);
       broadcast(r.id, { type: 'cancel', by: who });
     }
     pushState(r); return json(res, 200, { ok: true });
@@ -1956,6 +2078,12 @@ async function api(req, res, url) {
     if (old && Date.now() - (old.at || 0) > RATE_EDIT_MS) return json(res, 403, { error: 'Оценку можно менять только в первую минуту' });
     if (score >= 1 && score <= 10) h.ratings[pid] = { score, name: who, avatar: me?.avatar || '', at: old?.at || Date.now() };
     else delete h.ratings[pid];
+    // монеты: за первую оценку фильма; автору — один раз, когда хотя бы двое остальных дали в среднем 8+
+    if (!old && h.ratings[pid] && !(h.coinRaters ||= []).includes(pid)) { h.coinRaters.push(pid); earn(pid, COIN.rated, 'Вы оценили фильм'); }
+    const others = Object.entries(h.ratings).filter(([p]) => p !== personOf(h.film)).map(([, v]) => v.score);
+    if (!h.coinGood && others.length >= 2 && others.reduce((a, x) => a + x, 0) / others.length >= 8) {
+      h.coinGood = true; earn(personOf(h.film), COIN.goodFilm, 'Ваш фильм оценили на 8+');
+    }
     // оценка последнего выпавшего фильма автора обновляет его бонус
     if (h.src) {
       const a = personOf(h.film);
@@ -2046,6 +2174,31 @@ async function api(req, res, url) {
     pushState(r); return json(res, 200, { added, merged, voted, series });
   }
 
+  // ставка на следующий прокрут (на выбывании — на победителя серии): деньги списываются сразу, снять можно до старта
+  if (sub === 'bet' && (m === 'POST' || m === 'DELETE')) {
+    const pid = personKey(me, b);
+    if (!coinPid(pid)) return json(res, 403, { error: 'Монеты есть только у тех, кто вошёл через Discord' });
+    r.bets ||= {};
+    const cur = r.bets[pid];
+    if (cur?.locked) return json(res, 409, { error: 'Ставка уже в игре: колесо крутится' });
+    if (m === 'DELETE') {
+      if (cur) { delete r.bets[pid]; move(pid, cur.amount, 'Ставка снята'); }
+      pushState(r); return json(res, 200, { ok: true });
+    }
+    if (r.spin || r.eliminated.length || runtime(r).series) return json(res, 409, { error: 'Ставки принимаются, пока колесо стоит и выбывание не началось' });
+    const f = activeFilms(r).find(x => x.id === str(b.filmId, 16));
+    if (!f) return json(res, 404, { error: 'Этого фильма нет на колесе' });
+    const w = wallet(pid);
+    const amount = Math.round(num(b.amount, 0));
+    const have = w.bal + (cur?.amount || 0); // старая ставка вернётся, её сумма доступна
+    if (amount < BET_MIN || amount > BET_MAX) return json(res, 400, { error: `Ставка — от ${BET_MIN} до ${BET_MAX} монет` });
+    if (amount > have) return json(res, 400, { error: 'Не хватает монет' });
+    if (cur) move(pid, cur.amount, 'Ставка перенесена');
+    r.bets[pid] = { filmId: f.id, amount, name: who, avatar: me?.avatar || '', locked: false, odds: 0, at: Date.now() };
+    move(pid, -amount, `Ставка на «${f.title}»`);
+    pushState(r); return json(res, 200, { ok: true });
+  }
+
   if (sub === 'films' && parts[3]) {
     const f = r.films.find(x => x.id === parts[3]);
     if (!f) return json(res, 404, { error: 'Фильм не найден' });
@@ -2090,6 +2243,13 @@ async function api(req, res, url) {
       if (dup) return json(res, 409, { error: `«${dup.title}» уже в списке` });
       try { g = await steamGame(appid); } catch (e) { return json(res, 502, { error: `Steam не ответил (${e.message})` }); }
       if (!g) return json(res, 404, { error: 'Steam не нашёл эту игру' });
+    } else if (str(b.pcgw, 200)) {
+      const page = str(b.pcgw, 200);
+      let found;
+      try { found = (await pcgwSearch(page)).find(x => x.pcgw === page); } catch (e) { return json(res, 502, { error: `PCGamingWiki не ответил (${e.message})` }); }
+      if (!found) return json(res, 404, { error: 'Не нашли эту игру' });
+      if (r.games.some(x => norm(x.title) === norm(found.title))) return json(res, 409, { error: `«${found.title}» уже в списке` });
+      g = { appid: 0, title: str(found.title, 160), cover: found.cover, poster: found.cover, url: `https://www.pcgamingwiki.com/wiki/${encodeURIComponent(page.replace(/ /g, '_'))}`, desc: found.desc, genres: [], free: false, price: '', coop: false, online: false, multi: false };
     } else {
       const title = str(b.title, 160);
       if (!title) return json(res, 400, { error: 'Напишите название игры' });
@@ -2161,7 +2321,7 @@ async function api(req, res, url) {
   }
 
   if (sub === 'reset' && m === 'POST') {
-    r.eliminated = []; r.plan = null;
+    r.eliminated = []; r.plan = null; unlockBets(r);
     const rt = runtime(r);
     rt.series = false; clearTimeout(rt.next); rt.next = null;
     pushState(r); return json(res, 200, { ok: true });
@@ -2170,7 +2330,7 @@ async function api(req, res, url) {
   if (sub === 'clear' && m === 'POST') {
     if (!isOwner(r, me, b)) return json(res, 403, { error: 'Это может только создатель комнаты' });
     if (b.what === 'history') { r.history = []; r.mods = {}; }
-    else { r.films = []; r.eliminated = []; r.plan = null; }
+    else { r.films = []; r.eliminated = []; r.plan = null; unlockBets(r); }
     pushState(r); return json(res, 200, { ok: true });
   }
 
