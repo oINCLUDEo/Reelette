@@ -335,11 +335,8 @@ body[data-stage="final"] .room-bg .tug { opacity: .95; }
 #modeSeg { z-index: 3; height: 44px; padding: 4px; border-radius: 22px; grid-auto-columns: auto; grid-template-columns: repeat(2, auto); }
 #modeSeg button { height: 36px; padding: 0 18px; border-radius: 18px; font-size: 15px; }
 #modeSeg .seg-ind { border-radius: 18px; }
-.auto-check { height: 44px; padding: 0 8px 0 18px; border-radius: 22px; gap: 12px; font-size: 14px; font-weight: 600; }
 /* появляется при выборе выбывания: выезжает из-за переключателя режимов (поэтому режим выше по слою).
    Только на широком экране — на узких переключатель стоит отдельно от режима */
-@media (min-width: 1280px) { #autoWrap:not([hidden]) { animation: autoIn .55s var(--spring); } }
-@keyframes autoIn { from { opacity: 0; transform: translateX(-24px) scale(.94); } }
 
 /* справа сверху: кто в комнате и связанные действия одной капсулой */
 /* приглушаются дети, а не сама группа: opacity у предка отрезает стеклу внутри размытие фона (backdrop root) */
@@ -601,9 +598,6 @@ body[data-stage="final"] .room-bg .tug { opacity: .95; }
 .bet-sums .m { font-weight: 500; }
 .bet-others { font-size: 13px !important; }
 /* доли колеса по людям: кусок в цвете ника, ширина — доля; проценты — в шапках групп */
-.share-bar { flex: none; display: flex; gap: 2px; height: 4px; margin: -4px 8px 0; }
-.share-bar:empty { display: none; }
-.share-bar i { min-width: 2px; border-radius: 2px; background: var(--c); transition: flex-grow .4s var(--ease); }
 
 /* список: полоса прокрутки стоит в поле панели, строки на тех же колонках, что карточки выше (--sb меряет app.js) */
 .film-list, .history-list { flex: 1; min-height: 0; margin-right: -8px; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
@@ -663,6 +657,14 @@ body[data-stage="final"] .room-bg .tug { opacity: .95; }
 .film-group.off .gh > :is(.ld, .l1) { opacity: .45; }
 .films-panel .film-group.off .gh > .n1 { color: var(--tx3); }
 .g-offtag svg { display: block; width: 16px; height: 16px; }
+/* сгиб «Не участвуют сегодня»: та же анатомия, что шапка человека; группы под ним скрыты, пока его не раскрыли */
+.film-group.folded { display: none; }
+.off-fold { color: var(--tx2); }
+.off-fold > .g-offld { display: grid; place-items: center; background: var(--fill); color: var(--tx3); }
+.off-fold > .g-offld svg { width: 16px; height: 16px; }
+.films-panel .off-fold > .n1 { color: var(--tx3); }
+.films-panel .off-fold > .ac svg { transform: rotate(-90deg); }
+.films-panel .off-fold.open > .ac svg { transform: none; }
 .g-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--m-panel) var(--e-sheet), opacity var(--m-panel) ease; }
 .g-body > div { overflow: hidden; }
 .film-group.closed .g-body { grid-template-rows: 0fr; opacity: 0; }
@@ -770,8 +772,10 @@ body[data-stage="final"] .room-bg .tug { opacity: .95; }
 .current span { position: relative; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; transition: color .3s; }
 /* сразу после выбывания название зачёркивается */
 /* зачёркивание по каждой строке (линия по середине блока у названия в две строки читалась как подчёркивание) */
-.current span { text-decoration: line-through transparent; text-decoration-thickness: max(3px, .07em); transition: color .3s, text-decoration-color .3s; }
-#current.out span, #current .was-out { color: var(--tx3); background: none; -webkit-text-fill-color: currentColor; filter: none; text-decoration-color: var(--bad); }
+/* черта только у выбывшего: прозрачная черта «про запас» проступала, когда название выделяли мышью (браузер красит её цветом выделения).
+   Название не выделяется: по сцене часто кликают, и случайное выделение заливало его синим */
+.current { -webkit-user-select: none; user-select: none; }
+#current.out span, #current .was-out { color: var(--tx3); background: none; -webkit-text-fill-color: currentColor; filter: none; text-decoration: line-through var(--bad); text-decoration-thickness: max(3px, .07em); }
 /* смена названия (app.js roll): старое гаснет с размытием, новое проявляется следом. Копия старого лежит поверх на время ухода */
 #room .roll-old { position: absolute; margin: 0; pointer-events: none; }
 /* подзаголовок: мета и «Добавил(а)» — две строки одного стиля; на цветном постере крупнее и с тенью, иначе тонет */
@@ -886,14 +890,14 @@ body[data-stage="final"] .room-bg .tug { opacity: .95; }
    Кнопки без своей подложки при наведении получают светлую подложку: она проявляется за 160 мс, ничего не едет.
    Кнопки со своей подложкой (nav-btn, ghost, пункты меню, реакции) просто светлеют по своим правилам.
    На прокруте управление уезжает за края (body.cine) */
-#room :is(#modeSeg button:not(.on), .lp-tabs button:not(.on), .auto-check, .people-count) { position: relative; isolation: isolate; }
-#room :is(#modeSeg button:not(.on), .lp-tabs button:not(.on), .auto-check, .people-count)::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: rgba(255,255,255,.1); opacity: 0; transition: opacity var(--m-hover) ease; pointer-events: none; }
-@media (hover: hover) { #room :is(#modeSeg button:not(.on), .lp-tabs button:not(.on), .auto-check, .people-count):hover::before { opacity: 1; } }
+#room :is(#modeSeg button:not(.on), .lp-tabs button:not(.on), .people-count) { position: relative; isolation: isolate; }
+#room :is(#modeSeg button:not(.on), .lp-tabs button:not(.on), .people-count)::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: rgba(255,255,255,.1); opacity: 0; transition: opacity var(--m-hover) ease; pointer-events: none; }
+@media (hover: hover) { #room :is(#modeSeg button:not(.on), .lp-tabs button:not(.on), .people-count):hover::before { opacity: 1; } }
 /* нажатие: кнопка чуть поджимается (свойство scale не мешает их transform) и мягко возвращается */
 #room :is(.nav-btn, .stage-actions .ghost, .recap-chip) { transition: background-color .2s, color .2s, border-color .2s, scale 160ms var(--e-out); }
 #room :is(.seg button, .tabs button) { transition: color var(--m-panel) ease, scale 160ms var(--e-out); }
-#room :is(.nav-btn, .stage-actions .ghost, .recap-chip, .seg button, .tabs button, .react-bar > button, .people-count, .auto-check):active { scale: .97; }
-#room :is(#modeSeg button:not(.on), .lp-tabs button:not(.on), .auto-check, .people-count):is(:focus-visible, [aria-expanded="true"])::before { opacity: 1; }
+#room :is(.nav-btn, .stage-actions .ghost, .recap-chip, .seg button, .tabs button, .react-bar > button, .people-count):active { scale: .97; }
+#room :is(#modeSeg button:not(.on), .lp-tabs button:not(.on), .people-count):is(:focus-visible, [aria-expanded="true"])::before { opacity: 1; }
 
 /* появление и исчезновение (app.js vis): элемент проявляется со сдвигом снизу, а прячется короче и не мгновенно —
    app.js ставит .leaving, ждёт конец и только потом hidden. Анимируются только opacity и translate (дёшево на слабых) */
@@ -1445,7 +1449,7 @@ body[data-stage="final"] .current span { background: linear-gradient(180deg, var
 
 /* ---------- караоке ---------- */
 /* караоке и «Угадай мелодию» на всю сцену: панель фильмов, колесо и его подписи прячутся, сцена занимает всю сетку */
-body.karaoke-on .films-panel, body.karaoke-on .stage-top, .stage.karaoke-on :is(.now, .wheel-area, .stage-foot, #autoWrap) { display: none; }
+body.karaoke-on .films-panel, body.karaoke-on .stage-top, .stage.karaoke-on :is(.now, .wheel-area, .stage-foot) { display: none; }
 body.karaoke-on .stage { grid-column: 1 / -1; }
 body.karaoke-on #room .quiz { align-self: center; }
 .karaoke { width: 100%; max-width: 1240px; display: flex; flex-direction: column; gap: 0; }
@@ -2000,7 +2004,6 @@ html.fx-lite .nick:is(.fx-gold, .fx-aurora) { animation: none; }
   .now-by, .now-left { display: none; }
   .wheel-area { grid-column: 1 / -1; grid-row: 3; }
   .stage-foot { grid-column: 1 / 6; grid-row: 4; justify-content: flex-start; }
-  #autoWrap { grid-column: 6 / -1; grid-row: 4; justify-self: end; align-self: center; }
   .react-bar { grid-column: 1 / -1; grid-row: 5; }
   .quiz, .karaoke { grid-row: 2 / 5; }
   .chat-form input { width: 170px; }
@@ -2020,7 +2023,6 @@ html.fx-lite .nick:is(.fx-gold, .fx-aurora) { animation: none; }
   #modeSeg { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; align-self: center; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #modeSeg button { padding: 0 8px; font-size: 14px; }
   .nav-karaoke { grid-column: 1 / -1; grid-row: 2; }
-  #autoWrap { grid-column: 1 / -1; grid-row: 3; justify-self: center; height: 40px; }
   .now { grid-column: 1 / -1; grid-row: 4; align-items: center; text-align: center; }
   .current { font-size: 24px; line-height: 28px; }
   .current span { -webkit-line-clamp: 1; }
@@ -2077,7 +2079,6 @@ html.fx-lite .nick:is(.fx-gold, .fx-aurora) { animation: none; }
   .takeover.play { animation: tkFade 3.2s linear both; }
   .takeover.play .tk-flood, .takeover.play .tk-slice, .takeover.play .tk-sub { animation: none; }
   .tk-shard { display: none; }
-  #autoWrap:not([hidden]) { animation: none; }
   /* бесконечные украшения стоят: пульс кнопки, покачивания, эффекты ников и рамок, эквалайзер, ворона */
   .sweep.busy .ar svg, .hub-btn:not(:disabled)::before, .pd-face, .winner.full.open .win-inner > img, .winner.full.open .win-inner > .noposter,
   .eq i, .nick[class*="fx-"], .nick[class*="fx-"] > span, [class*="frame-"], .bn-live, .bn-stars, .profile-card::before,
@@ -2097,3 +2098,65 @@ html.fx-lite .nick:is(.fx-gold, .fx-aurora) { animation: none; }
 
 /* узкий экран: громкость в панели караоке не помещается — она есть в системе. После базового .k-vol, иначе перебивается */
 @media (max-width: 520px) { .k-bar .k-vol { display: none; } }
+
+/* ===================== «Тихая комната» (концепт brand/room-concept-rokii.html) =====================
+   Экран комнаты в духе rokii: одно главное — колесо и «Крутить», всё остальное тише.
+   Убраны стекло (backdrop-filter и блик по кромке), размытый постер и световое кольцо за колесом, рамка вокруг сцены.
+   Фон чисто чёрный; карточки #0A0A0A с обводкой #191919 и еле заметным светлением книзу; управление — пилюли.
+   Текст — Onest; второстепенный — тот же цвет на 64 %, третичный на 44 %. Заливная кнопка на экране одна — «Крутить». */
+:root { --f-ui: "Onest", "Carlito", "Segoe UI", system-ui, sans-serif; }
+/* font-size-adjust подгонял маленький глаз Carlito; у Onest он нормальный — кегли как задуманы */
+body { font-size-adjust: none; }
+#room {
+  --card: #0A0A0A; --line: #191919; --el: #121212; --el-hi: #1C1C1C;
+  --card-bg: linear-gradient(180deg, rgba(255,255,255,0), rgba(255,255,255,.035)), var(--card);
+  --fill: rgba(255,255,255,.06);
+  --tx2: color-mix(in srgb, var(--tx) 64%, transparent); --tx3: color-mix(in srgb, var(--tx) 44%, transparent);
+}
+/* фон: без постера и цветного света; затемнение этапов выбывания остаётся (на чёрном оно почти незаметно) */
+.room-bg { background: #000; }
+.room-bg :is(.amb, .tug, .scrim) { display: none; }
+/* световое кольцо и пыль backdrop.js: скрытый холст не рисуется (IntersectionObserver в backdrop.js) */
+.stage > .backdrop { display: none; }
+/* поверхности: плоские карточки вместо стекла */
+.films-panel, #room .glass, .react-bar { background: var(--card-bg); border-color: var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+.films-panel::after, #room .glass::after, .react-bar::after { display: none; }
+.films-panel { border-radius: 32px; }
+.films-panel .r { border-radius: 16px; }
+.rate-box .card { background: var(--el); box-shadow: inset 0 0 0 1px var(--line); }
+@media (min-width: 1280px) {
+  .stage { background: none; border-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+  .stage::after, .stage-rule { display: none; }
+  #room .stage :is(.glass, .react-bar) { background: var(--el); border: 1px solid var(--line); }
+}
+/* текст над чёрным: тени, нужные над цветным постером, не нужны */
+.current, .now-meta, .now-by, .now-left > span { text-shadow: none; }
+/* стрелка без цветного свечения, только тень */
+#room .pointer { filter: drop-shadow(0 4px 10px rgba(0,0,0,.6)); }
+/* «Крутить» — единственная заливная кнопка: белая, без пульсирующего кольца и свечения */
+#room .hub-btn:not(:disabled):not(.count):not(.locked):not(.busy) { background: var(--tx); color: #000; box-shadow: 0 0 0 .55cqw var(--card), 0 0 0 .65cqw var(--line); }
+#room .hub-btn:hover:not(:disabled):not(.count):not(.locked):not(.busy) { box-shadow: 0 0 0 .55cqw var(--card), 0 0 0 .65cqw var(--line), 0 1.2cqw 3cqw rgba(0,0,0,.55); }
+#room .hub-btn::before { display: none; }
+#room .hub-btn .hub-sub { color: color-mix(in srgb, currentColor 60%, transparent); opacity: 1; }
+
+/* «я»: голоса, монеты и ставка — пилюли в один ряд (app.js renderCoins, render) */
+.me-pills { flex: none; display: flex; gap: 8px; min-width: 0; }
+.me-pill { position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 999px; background: var(--el); border: 1px solid var(--line); font: 600 14px/1 var(--f-ui); color: var(--tx); white-space: nowrap; transition: background-color var(--m-hover) ease; }
+.me-pill:hover, .me-pill:focus-visible { background: var(--el-hi); }
+.me-pill b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.me-pills .my-votes { cursor: help; }
+.me-pills .my-votes .dots { display: inline-flex; gap: 4px; }
+.me-bet { flex: 0 1 auto; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 38px; font-weight: 500; color: var(--tx2); }
+.me-pills .coin-n { font-variant-numeric: tabular-nums; }
+/* «+20 · причина» всплывает над пилюлей монет и уходит (coins.js note) */
+.me-pill .coin-note { left: 0; right: auto; top: auto; bottom: calc(100% + 8px); height: 32px; padding: 0 12px; border-radius: 999px; background: var(--el-hi); border: 1px solid var(--line); white-space: nowrap; z-index: 6; font: 600 13px/1 var(--f-ui); }
+
+/* под названием фильма: шанс выиграть и коэффициент ставки (app.js renderNowPills) */
+.now-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; min-height: 36px; }
+.now-pills:empty { visibility: hidden; }
+.now-pill { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 999px; background: var(--el); border: 1px solid var(--line); font: 600 14px/1 var(--f-ui); color: var(--tx2); font-variant-numeric: tabular-nums; }
+.now-pill.bet { color: var(--tx); transition: background-color var(--m-hover) ease; }
+.now-pill.bet:hover { background: var(--el-hi); }
+.now-pill .coin-ico { width: 14px; height: 14px; }
+/* до 1280 название стоит строкой над колесом: пилюлям «Шанс / Ставка» там нет места, ставка остаётся в карточке фильма */
+@media (max-width: 1279px) { .now-pills { display: none; } }

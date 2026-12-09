@@ -10,7 +10,7 @@
 <meta name="theme-color" content="#07060C">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Carlito:ital,wght@0,400;0,700;1,400&family=Alan+Sans:wght@700&family=Unbounded:wght@700&family=Press+Start+2P&family=Pacifico&family=Russo+One&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&family=Carlito:ital,wght@0,400;0,700;1,400&family=Alan+Sans:wght@700&family=Unbounded:wght@700&family=Press+Start+2P&family=Pacifico&family=Russo+One&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -96,6 +96,11 @@
         <a class="brand" href="/" aria-label="Reelette, на главную"><svg aria-hidden="true"><use href="#logo"/></svg></a>
         <button id="roomTitle" class="room-title" title="Настройки комнаты"></button>
       </div>
+      <div class="me-pills">
+        <div class="me-pill my-votes" id="myVotes" tabindex="0"></div>
+        <button type="button" class="me-pill my-coins" id="myCoins"></button>
+        <button type="button" class="me-pill me-bet" id="myBet" hidden></button>
+      </div>
       <div class="rate-box fx" id="rateBox" hidden></div>
       <div class="panel-head">
         <div class="tabs lp-tabs" id="lpTabs" role="tablist">
@@ -110,9 +115,6 @@
           <input id="quickSearch" placeholder="Фильм или ссылка на YouTube" autocomplete="off" aria-label="Найти фильм или вставить ссылку на ролик YouTube" aria-controls="quickResults" aria-expanded="false">
           <button id="addBtn" class="icon-btn" title="Добавить списком" aria-label="Добавить списком"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
         </div>
-        <div class="sh my-votes" id="myVotes" tabindex="0"></div>
-        <div class="sh my-coins" id="myCoins" tabindex="0"></div>
-        <div class="share-bar" id="shareBar" aria-hidden="true"></div>
         <div id="filmList" class="film-list"></div>
         <div id="filmEmpty" class="empty fx" hidden>
           <p>Колесо пустое. <span class="m">Найдите фильм в поле выше или добавьте списком.</span></p>
@@ -151,7 +153,6 @@
           <button data-mode="normal" title="Один прокрут выбирает один фильм. Шанс фильма равен его доле в колесе.">Обычный</button>
           <button data-mode="elimination" title="Каждый прокрут выбивает один фильм, последний побеждает. Шанс победить тот же, что в обычном режиме, а колесо показывает шанс вылететь: у фаворитов сектор уже.">Выбывание</button>
         </div>
-        <label class="check glass auto-check" id="autoWrap" title="Прокруты идут подряд без остановок, пока не останется один фильм"><input type="checkbox" role="switch" id="autoSpin"><span class="box"></span><span class="check-text">До победителя</span></label>
       </div>
     <div class="nav-karaoke" id="navKaraoke" hidden>
       <span class="eq" id="kEq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
@@ -283,6 +284,7 @@
           <h2 class="current" id="current"><span id="currentTitle">&nbsp;</span></h2>
           <p class="now-meta" id="nowMeta"></p>
           <div class="now-by" id="nowBy"></div>
+          <div class="now-pills" id="nowPills"></div>
           <div class="now-left fx" id="nowLeft" hidden><span>Осталось <b><span id="nowLeftN"></span></b> из <b id="nowLeftOf"></b></span><div class="shelf" id="shelf" aria-hidden="true"></div></div>
         </section>
         <div class="wheel-area">
@@ -449,6 +451,7 @@
     <section class="ctl" id="spinCtl">
       <div class="ctl-head">Прокрут</div>
       <div class="grp">
+        <label class="check row" id="autoWrap"><input type="checkbox" role="switch" id="autoSpin"><span class="box"></span><span class="check-text">До победителя <button type="button" class="hint" data-hint="На выбывании прокруты идут подряд без остановок, пока не останется один фильм. Если выключить, каждый следующий прокрут запускается кнопкой." aria-label="Подсказка: до победителя">?</button></span></label>
         <label class="check row" id="showOutWrap"><input type="checkbox" role="switch" id="showOutOn"><span class="box"></span><span class="check-text">Показывать выбывших <button type="button" class="hint" data-hint="Окно с выбывшим фильмом, когда на колесе осталось пять фильмов и меньше. По умолчанию выключено: оставшиеся фильмы и так стоят на полке под названием, выбывший из неё выпадает. Настройка только у вас." aria-label="Подсказка: показывать выбывших">?</button></span></label>
         <div class="row field" id="delayField">
           <span class="label">Отсчёт перед прокрутом</span>

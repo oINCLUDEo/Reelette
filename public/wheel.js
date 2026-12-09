@@ -106,6 +106,9 @@ class Wheel {
   }
 
   get total() { return this.items.reduce((s, i) => s + i.w, 0); }
+  // много секторов: на клине в пару градусов подпись, кромка автора и лампы — шум, читать их всё равно нельзя.
+  // Остаются постеры, название под стрелкой крупно стоит рядом с колесом
+  get busy() { return this.items.filter(i => !i.dying).length > Wheel.BUSY; }
 
   // Повторяет расчёт сервера: конечный угол — доля оборота.
   static endAngle(spin) {
@@ -319,6 +322,7 @@ class Wheel {
     const segs = this.colors.seg;
     const lr = (this.labelRot || 0) * Math.PI * 2;
     const dpr = S / (this.cv?.clientWidth || S); // раз на сборку, а не на каждую подпись
+    const busy = this.busy;
     // затемнение к центру одно на все секторы: градиент от центра, у всех одинаковый
     const shadePoster = g.createRadialGradient(c, c, hub, c, c, R);
     shadePoster.addColorStop(0, 'rgba(0,0,0,.78)');
@@ -365,7 +369,7 @@ class Wheel {
       }
       if (it.dying) { g.fillStyle = 'rgba(255, 60, 90, .5)'; g.fillRect(0, 0, S, S); }
       // кромка по ободу цветом автора (его цвет ника из профиля): видно, чьи фильмы на колесе
-      if (it.color) {
+      if (it.color && !busy) {
         g.beginPath(); g.arc(c, c, R - S / 160, a0, a1);
         g.strokeStyle = it.color; g.lineWidth = S / 80; g.globalAlpha = 0.9; g.stroke(); g.globalAlpha = 1;
       }
@@ -379,7 +383,7 @@ class Wheel {
 
       // подпись вдоль радиуса
       const arcH = span * R * 0.62;
-      if (arcH < S / 90) return;
+      if (busy || arcH < S / 90) return;
       const fs = Math.min(R * 0.072, arcH * 0.62);
       // узкий сектор: мелкую подпись не прочитать, остаётся постер (название всё равно видно над колесом)
       // порог и в CSS-пикселях, и в реальных: при отдалении страницы буквы физически мельче
@@ -468,25 +472,28 @@ class Wheel {
 
     // лампочки: в покое ровные и тусклые, при прокруте бегут; в финале на доползании горят все и дышат.
     // Если играет музыка прокрута, на каждой сильной доле (fx.js) вспыхивают все
-    const n = 36;
-    const lr = (c * 0.995 + R) / 2;
-    const chase = Math.floor(now / 1000 * 14);
-    const fx = window.Fx;
-    const flash = this.anim && fx && !this.calm ? Math.max(0, 1 - (now - fx.beatAt) / 220) : 0;
-    const crawl = this.anim && this.mood === 'final' && this.speed < 0.6;
-    const breath = 0.5 + 0.5 * Math.sin(now / 1000 * 7.4);
-    // горящие и тусклые лампы — двумя заливками: размытие тени считается один раз на все горящие, а не на каждую
-    const lit = new Path2D(), dim = new Path2D(), lr0 = S / 170;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2, lx = c + Math.cos(a) * lr, ly = c + Math.sin(a) * lr;
-      const p = crawl || (this.anim && ((chase + i) % 3 === 0 || flash > 0.4)) ? lit : dim;
-      p.moveTo(lx + lr0, ly); p.arc(lx, ly, lr0, 0, Math.PI * 2);
+    // на загруженном колесе лампы только на прокруте: в покое обод спокойный
+    if (!this.busy || this.anim) {
+      const n = 36;
+      const lr = (c * 0.995 + R) / 2;
+      const chase = Math.floor(now / 1000 * 14);
+      const fx = window.Fx;
+      const flash = this.anim && fx && !this.calm ? Math.max(0, 1 - (now - fx.beatAt) / 220) : 0;
+      const crawl = this.anim && this.mood === 'final' && this.speed < 0.6;
+      const breath = 0.5 + 0.5 * Math.sin(now / 1000 * 7.4);
+      // горящие и тусклые лампы — двумя заливками: размытие тени считается один раз на все горящие, а не на каждую
+      const lit = new Path2D(), dim = new Path2D(), lr0 = S / 170;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2, lx = c + Math.cos(a) * lr, ly = c + Math.sin(a) * lr;
+        const p = crawl || (this.anim && ((chase + i) % 3 === 0 || flash > 0.4)) ? lit : dim;
+        p.moveTo(lx + lr0, ly); p.arc(lx, ly, lr0, 0, Math.PI * 2);
+      }
+      x.fillStyle = 'rgba(255,255,255,.16)'; x.fill(dim);
+      x.fillStyle = this.colors.light;
+      x.shadowColor = this.tint || this.colors.accent; x.shadowBlur = S / (crawl ? 40 + breath * 60 : 50 - flash * 25);
+      x.fill(lit);
+      x.shadowBlur = 0;
     }
-    x.fillStyle = 'rgba(255,255,255,.16)'; x.fill(dim);
-    x.fillStyle = this.colors.light;
-    x.shadowColor = this.tint || this.colors.accent; x.shadowBlur = S / (crawl ? 40 + breath * 60 : 50 - flash * 25);
-    x.fill(lit);
-    x.shadowBlur = 0;
 
     if (this.hubButton) return;
 
@@ -518,6 +525,7 @@ class Wheel {
 // втрое — 5,5, вчетверо — 6,6–8. Порог посередине (в логарифмической шкале) между загруженным обычным и втрое медленным.
 // Присваиванием, а не static-полем класса: так работает и в Safari 14.0
 Wheel.CALIB_WEAK_MS = 4.4;
+Wheel.BUSY = 20;
 
 function plural(n, one, few, many) {
   const m10 = n % 10, m100 = n % 100;

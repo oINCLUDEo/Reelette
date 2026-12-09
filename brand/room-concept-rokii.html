@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reelette: комната в духе rokii, концепт</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* =====================================================================
+   Концепт «Тихая комната» — экран комнаты в духе rokii.app.
+   Убрано: стекло (backdrop-filter), размытый постер и световое кольцо за колесом, рамки вокруг сцены, значки «?».
+   Фон — чистый чёрный, карточки — #0A0A0A с обводкой #191919 и еле заметным светлением книзу (как у rokii).
+   Модуль 8. Скругления: панель 32 → внутри на 8 — 24 → ряды 16 → управление — пилюли.
+   Шрифты: текст Onest 14/20 и 13/18, заголовки Lack. Второстепенный текст — тот же белый на 56 %, третичный на 36 %.
+   Акцент один и только на действии: «Крутить», включённый голос, выбранная вкладка режима.
+   ===================================================================== */
+@font-face { font-family: "Lack"; src: url("../public/fonts/lack.ttf") format("truetype"); font-weight: 100 900; font-style: normal; font-display: swap; }
+:root {
+  --bg: #000; --card: #0A0A0A; --line: #191919; --el: #121212; --el-hi: #1C1C1C;
+  --tx: #F2F2F2; --t2: rgba(242,242,242,.56); --t3: rgba(242,242,242,.36);
+  --acc: #465DFF; --acc-hi: #8C9BFF; --gold: #F5C542; --ok: #30D158;
+  --card-bg: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.035) 100%), var(--card);
+  --f: "Onest", "Segoe UI", system-ui, sans-serif; --f-head: "Lack", "Onest", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--tx); font: 400 14px/20px var(--f); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+h1, h2, h3, p { margin: 0; }
+
+/* ---------- обёртка концепта ---------- */
+.intro { max-width: 1440px; margin: 0 auto; padding: 48px 40px 32px; display: grid; gap: 24px; }
+.intro small { font: 600 12px/16px var(--f); letter-spacing: .08em; text-transform: uppercase; color: var(--acc-hi); }
+.intro h1 { font: 800 48px/52px var(--f-head); letter-spacing: -.03em; }
+.intro p { color: var(--t2); max-width: 720px; font-size: 16px; line-height: 24px; }
+.diff { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.diff div { padding: 20px 24px; border-radius: 24px; background: var(--card-bg); border: 1px solid var(--line); }
+.diff b { display: block; font-weight: 600; margin-bottom: 8px; }
+.diff ul { margin: 0; padding-left: 18px; color: var(--t2); display: grid; gap: 4px; }
+
+/* ---------- экран комнаты 1440 × 900 ---------- */
+.frame { max-width: 1440px; margin: 0 auto 64px; padding: 0 40px; }
+.room { height: 900px; display: grid; grid-template-columns: 360px 1fr; gap: 16px; padding: 16px; border-radius: 40px; border: 1px solid var(--line); background: var(--bg); overflow: hidden; }
+
+/* левая панель */
+.panel { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 32px; background: var(--card-bg); border: 1px solid var(--line); min-height: 0; }
+.p-head { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 8px 0 16px; }
+.mark { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--tx); display: grid; place-items: center; }
+.mark i { width: 8px; height: 8px; border-radius: 50%; background: var(--tx); }
+.p-head h2 { flex: 1; font: 800 20px/24px var(--f-head); letter-spacing: -.02em; }
+.ibtn { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--t2); }
+.ibtn:hover { background: var(--el); color: var(--tx); }
+
+/* «я»: голоса и монеты — две пилюли в ряд вместо двух служебных строк */
+.me { display: flex; gap: 8px; padding: 0 8px; }
+.pill { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 999px; background: var(--el); border: 1px solid var(--line); font-weight: 500; white-space: nowrap; }
+.pill .dots { display: inline-flex; gap: 4px; }
+.pill .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--acc); }
+.pill .dots i.off { background: var(--el-hi); }
+.pill .t3 { color: var(--t3); }
+.coin { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #FFF3C4, #FFC83D 45%, #D9941A); }
+.pill.bet { flex: 1; min-width: 0; color: var(--t2); }
+.pill.bet span { overflow: hidden; text-overflow: ellipsis; }
+
+/* ряд: одна анатомия на всю панель — ведущий 40 · две строки текста · число справа */
+.row { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px 8px 8px; border-radius: 16px; }
+.row:hover { background: var(--el); }
+.row .lead { width: 40px; height: 40px; border-radius: 12px; background: var(--c, #333) center / cover; display: grid; place-items: center; font-weight: 600; }
+.row .lead.round { border-radius: 50%; }
+.row b { display: block; font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row small { display: block; font-size: 13px; line-height: 18px; color: var(--t2); }
+.row .num { font-weight: 600; font-variant-numeric: tabular-nums; }
+.row .num.t3 { color: var(--t3); }
+.rate { margin: 0 0; background: var(--el); border: 1px solid var(--line); }
+.rate small em { font-style: normal; color: var(--acc-hi); }
+
+/* вкладки и поиск */
+.tabs { display: flex; gap: 4px; padding: 4px; margin: 0 8px; border-radius: 999px; background: var(--el); border: 1px solid var(--line); }
+.tabs button { flex: 1; height: 36px; border-radius: 999px; font-weight: 500; color: var(--t2); }
+.tabs button.on { background: var(--tx); color: #000; }
+.tabs button span { color: var(--t3); margin-left: 4px; }
+.tabs button.on span { color: rgba(0,0,0,.45); }
+.search { display: flex; align-items: center; gap: 10px; height: 44px; margin: 0 8px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line); color: var(--t3); }
+.list { flex: 1; overflow: hidden; display: grid; align-content: start; gap: 2px; padding-top: 4px; }
+.fold { color: var(--t2); }
+.fold .lead { background: var(--el); color: var(--t3); }
+.music { margin-top: auto; background: var(--el); border: 1px solid var(--line); }
+
+/* сцена: без рамки, без стекла, без светового кольца */
+.stage { position: relative; display: grid; grid-template-rows: 56px 1fr 56px; min-width: 0; }
+.s-top { display: flex; align-items: center; gap: 12px; }
+.seg { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--el); border: 1px solid var(--line); }
+.seg button { height: 40px; padding: 0 20px; border-radius: 999px; font-weight: 500; color: var(--t2); }
+.seg button.on { background: var(--tx); color: #000; }
+.avatars { margin-left: auto; display: flex; }
+.avatars i { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--bg); margin-left: -8px; background: var(--c); }
+.caps { display: flex; padding: 4px; border-radius: 999px; background: var(--el); border: 1px solid var(--line); }
+
+.s-mid { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 560px); align-items: center; gap: 40px; padding: 0 16px 0 32px; }
+.now small { font: 500 13px/18px var(--f); color: var(--t3); letter-spacing: .02em; }
+.now h1 { margin-top: 12px; font: 800 52px/56px var(--f-head); letter-spacing: -.04em; text-wrap: balance; }
+.now p { margin-top: 16px; font-size: 16px; line-height: 24px; color: var(--t2); }
+.now p b { color: var(--tx); font-weight: 500; }
+.chance { margin-top: 32px; display: flex; gap: 8px; }
+
+/* колесо: постеры без подписей и ламп, тонкий обод, белая кнопка в центре */
+.wheel { position: relative; aspect-ratio: 1; border-radius: 50%; padding: 12px; background: var(--card); border: 1px solid var(--line); }
+.wheel .disc { position: absolute; inset: 12px; border-radius: 50%;
+  background: repeating-conic-gradient(from -4deg, #2a2a2e 0 3.6deg, #1d1d20 3.6deg 7.2deg, #34302c 7.2deg 10.8deg, #232327 10.8deg 14.4deg, #3a2f33 14.4deg 18deg, #1b2026 18deg 21.6deg, #2e2a24 21.6deg 25.2deg);
+  -webkit-mask: radial-gradient(circle, transparent 23%, #000 23.2%); mask: radial-gradient(circle, transparent 23%, #000 23.2%); }
+.wheel .hl { position: absolute; inset: 12px; border-radius: 50%; background: conic-gradient(from -4deg, rgba(255,255,255,.14) 0 7.2deg, transparent 7.2deg); -webkit-mask: radial-gradient(circle, transparent 23%, #000 23.2%); mask: radial-gradient(circle, transparent 23%, #000 23.2%); }
+.pointer { position: absolute; left: 50%; top: -14px; width: 24px; height: 32px; transform: translateX(-50%); background: var(--tx); clip-path: polygon(50% 100%, 0 0, 100% 0); border-radius: 4px; }
+.hub { position: absolute; left: 50%; top: 50%; width: 30%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: var(--tx); color: #000; display: grid; place-items: center; font: 800 26px/1 var(--f-head); letter-spacing: -.03em; box-shadow: 0 0 0 10px var(--card), 0 0 0 11px var(--line); }
+
+.s-foot { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.react { display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--el); border: 1px solid var(--line); }
+.react span { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; font-size: 18px; }
+.chat { width: 280px; height: 48px; border-radius: 999px; border: 1px solid var(--line); display: flex; align-items: center; padding: 0 20px; color: var(--t3); }
+
+/* подписи-сноски на макете */
+.notes { max-width: 1440px; margin: 0 auto 64px; padding: 0 40px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+.notes div { padding: 20px 24px; border-radius: 24px; border: 1px solid var(--line); background: var(--card-bg); color: var(--t2); }
+.notes b { color: var(--tx); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<section class="intro">
+  <small>Концепт · экран комнаты</small>
+  <h1>Тихая комната</h1>
+  <p>Тот же экран и те же функции, но одно главное — колесо и «Крутить». Всё остальное тише, плоское и чёрное, как у rokii: без стекла, без размытого постера и светового кольца за колесом.</p>
+  <div class="diff">
+    <div><b>Ушло</b><ul><li>Стекло и размытие панелей</li><li>Размытый постер и световое кольцо за колесом</li><li>Рамка вокруг сцены</li><li>Подписи, кромки и лампочки на колесе с десятками фильмов</li></ul></div>
+    <div><b>Пересобрано</b><ul><li>Голоса и монеты — две пилюли в одну строку, ставка рядом третьей</li><li>Каждая строка панели — одна анатомия: ведущий 40, две строки, число</li><li>Кнопка «Крутить» — белая, как главная кнопка у rokii</li></ul></div>
+    <div><b>Осталось как было</b><ul><li>Колесо, режимы, голоса, ставки, музыка, реакции, чат</li><li>Цвет ника и аватар у людей</li><li>Свёрнутые «Не участвуют сегодня» и оценка</li></ul></div>
+  </div>
+</section>
+
+<div class="frame">
+  <div class="room">
+    <aside class="panel">
+      <div class="p-head"><span class="mark"><i></i></span><h2>Лудка колесо</h2><button class="ibtn" aria-label="Настройки"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div>
+
+      <div class="me">
+        <span class="pill" title="Ваши голоса"><span class="dots"><i></i><i></i><i class="off"></i></span>2/3</span>
+        <span class="pill" title="Монеты: нажмите — магазин"><span class="coin"></span>165</span>
+        <span class="pill bet"><span>25 на «Обитель зла»</span></span>
+      </div>
+
+      <div class="row rate"><span class="lead" style="--c:linear-gradient(160deg,#5b3a2a,#1d1410)"></span><span><b>Обитель зла</b><small>ваш фильм · средняя 7,4</small></span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></div>
+
+      <div class="tabs"><button class="on">Фильмы<span>135</span></button><button>Выпадало<span>40</span></button></div>
+      <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Фильм или ссылка на YouTube</div>
+
+      <div class="list">
+        <div class="row"><span class="lead round" style="--c:#3b4a9a">I</span><span><b style="color:#C9D1FF">INCLUDE</b><small>Вы · 6 из 12 на колесе</small></span><span class="num">26%</span></div>
+        <div class="row"><span class="lead round" style="--c:#8a2f4a">M</span><span><b style="color:#FF8FB1">Mononona</b><small>21 фильм</small></span><span class="num">22%</span></div>
+        <div class="row"><span class="lead round" style="--c:#2f6b3a">т</span><span><b style="color:#7CF0A0">тоха</b><small>10 фильмов</small></span><span class="num">39%</span></div>
+        <div class="row"><span class="lead round" style="--c:#555">G</span><span><b>GLENN</b><small>9 из 11 на колесе</small></span><span class="num">13%</span></div>
+        <div class="row"><span class="lead round" style="--c:#3a3a6a">M</span><span><b>Marcellus</b><small>0 из 1 на колесе</small></span><span class="num t3">—</span></div>
+        <div class="row fold"><span class="lead round"><svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-2.6 3.3M6.6 6.9C4 8.6 2.5 12 2.5 12s3.5 6.5 9.5 6.5a9 9 0 0 0 4.4-1.1"/></svg></span><span><b>Не участвуют сегодня</b><small>W.zoma, GNOM и ещё 7</small></span><span class="num t3">9</span></div>
+      </div>
+
+      <div class="row music"><span class="lead" style="--c:linear-gradient(135deg,#1f3a5a,#0d1520)"></span><span><b>aespa — LEMONADE</b><small>включил(а) тоха</small></span><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></div>
+    </aside>
+
+    <main class="stage">
+      <div class="s-top">
+        <div class="seg"><button>Обычный</button><button class="on">Выбывание</button></div>
+        <div class="avatars"><i style="--c:#3b4a9a"></i><i style="--c:#8a2f4a"></i><i style="--c:#2f6b3a"></i><i style="--c:#555"></i><i style="--c:#7a5a2a"></i></div>
+        <div class="caps">
+          <button class="ibtn" aria-label="Развлечения"><svg viewBox="0 0 24 24"><path d="M10 3.5l1.9 5 5 1.9-5 1.9-1.9 5-1.9-5-5-1.9 5-1.9z"/></svg></button>
+          <button class="ibtn" aria-label="Игры"><svg viewBox="0 0 24 24"><path d="M7.5 7h9a5 5 0 0 1 4.9 6l-.8 4a2.6 2.6 0 0 1-4.5 1.2L14.5 16h-5l-1.6 2.2a2.6 2.6 0 0 1-4.5-1.2l-.8-4a5 5 0 0 1 4.9-6Z"/></svg></button>
+          <button class="ibtn" aria-label="Пригласить"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></button>
+          <button class="ibtn" aria-label="Настройки"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
+        </div>
+      </div>
+
+      <div class="s-mid">
+        <div class="now">
+          <small>ПОД СТРЕЛКОЙ</small>
+          <h1>Ла-Ла Ленд</h1>
+          <p>2016 · 2 ч 9 мин · комедия, драма<br>Добавил(а) <b>Mononona</b></p>
+          <div class="chance"><span class="pill">Шанс 3,6%</span><span class="pill"><span class="coin"></span>Ставка ×5</span></div>
+        </div>
+        <div class="wheel"><div class="disc"></div><div class="hl"></div><span class="pointer"></span><span class="hub">Крутить</span></div>
+      </div>
+
+      <div class="s-foot">
+        <div class="react"><span>👏</span><span>🔥</span><span>😂</span><span>😍</span><span>😮</span><span>💀</span><span>🎉</span><span>🐦‍⬛</span></div>
+        <div class="chat">Написать всем…</div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<section class="notes">
+  <div><b>Почему чёрный без стекла.</b> Стекло, размытый постер и световое кольцо — три слоя, которые всё время движутся и меняют цвет за всем остальным. Глаз постоянно на них отвлекается. Плоский чёрный фон оставляет движение только колесу.</div>
+  <div><b>Почему белая «Крутить».</b> У rokii главное действие — одна заливная кнопка, всё остальное контурное или серое. Здесь главное — «Крутить», поэтому она единственная заливная и самая контрастная на экране.</div>
+  <div><b>Почему пилюли «я».</b> Голоса, монеты и ставка — это всё «моё». Три пилюли в ряд читаются одним взглядом, а не тремя строками с разными точками и значками.</div>
+  <div><b>Шанс у фильма под стрелкой.</b> Сейчас шанс видно только в списке. Пилюли «Шанс» и «Ставка ×N» под названием сразу отвечают на вопрос «а какие у него шансы и стоит ли ставить».</div>
+</section>
+
+</body>
+</html>

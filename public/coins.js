@@ -49,20 +49,21 @@
 
   // Подпись на месте названия строки: «+20 · Выпал ваш фильм» проявляется и через 1,8 с уходит, название возвращается
   function note(row, delta, reason) {
+    // у строки подпись встаёт на место названия; у пилюли — всплывает над ней, число остаётся видно
     const lb = row.querySelector('.lb');
-    if (!lb) return;
     row.querySelector('.coin-note')?.remove();
     const n = document.createElement('span');
     n.className = 'coin-note ' + (delta > 0 ? 'gain' : 'spend');
     n.innerHTML = `<b>${delta > 0 ? '+' : '−'}${fmt(Math.abs(delta))}</b>${reason ? `<span>${reason.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])}</span>` : ''}`;
     row.append(n);
-    if (calm()) { lb.style.opacity = 0; setTimeout(() => { n.remove(); lb.style.opacity = ''; }, 1800); return; }
-    lb.getAnimations().forEach(a => a.cancel());
-    const hide = lb.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: 'forwards' });
+    if (calm()) { if (lb) lb.style.opacity = 0; setTimeout(() => { n.remove(); if (lb) lb.style.opacity = ''; }, 1800); return; }
+    lb?.getAnimations().forEach(a => a.cancel());
+    const hide = lb?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: 'forwards' });
     n.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 200, delay: 100, easing: EASE, fill: 'backwards' });
     setTimeout(() => {
       if (!n.isConnected) return; // уже сменила следующая подпись
       n.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 140, fill: 'forwards' }).finished.then(() => n.remove());
+      if (!lb) return;
       const show = lb.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 120, easing: EASE, fill: 'backwards' });
       hide.cancel();
       show.finished.catch(() => {});

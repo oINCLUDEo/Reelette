@@ -391,12 +391,24 @@ function initRoom(roomId) {
 
   // ---- «под стрелкой»: год, длительность, жанры и кто добавил ----
   let nowId = null;
+  function renderNowPills(f) {
+    const active = activeFilms(), W = chanceWeights(active);
+    const total = active.reduce((a, x) => a + (W.get(x.id) || 0), 0);
+    const ch = total ? (W.get(f.id) || 0) / total : 0;
+    if (!ch) { setHTML($('#nowPills'), ''); return; }
+    const pct = (ch * 100).toFixed(ch < 0.1 ? 1 : 0).replace('.', ',');
+    const open = !state.spin && !state.elimActive && !state.series && account.user;
+    const k = odds(W, total, f.id);
+    setHTML($('#nowPills'), `<span class="now-pill">Шанс ${pct}%</span>${open && k ? `<button type="button" class="now-pill bet" data-now-bet="${esc(f.id)}">${Coins.ICON}Ставка ${fmtOdds(k)}</button>` : ''}`);
+  }
+  $('#nowPills').addEventListener('click', e => { const b = e.target.closest('[data-now-bet]'); if (b) showDetail(state.films.find(f => f.id === b.dataset.nowBet)); });
   function updateNow(it) {
     const f = it && state ? state.films.find(x => x.id === it.id) : null;
-    if (!f) { nowId = null; setHTML($('#nowBy'), ''); $('#nowMeta').textContent = ''; return; }
+    if (!f) { nowId = null; setHTML($('#nowBy'), ''); setHTML($('#nowPills'), ''); $('#nowMeta').textContent = ''; return; }
     $('#nowMeta').textContent = [f.year, f.runtime && fmtRuntime(f.runtime), (f.genres || []).slice(0, 2).join(', ')].filter(Boolean).join(', ');
     // без аватарки: цветное кольцо рамки выпирало за левый край текста и спорило с названием
     const pid = personOf(f), name = f.addedBy || 'Без имени', nv = (f.votes || []).length;
+    renderNowPills(f);
     setHTML($('#nowBy'), `Добавил(а) <button class="person" data-person="${esc(pid)}" data-name="${esc(name)}">${esc(name)}</button>${nv ? `, ${nv} ${plural(nv, 'голос', 'голоса', 'голосов')}` : ''}`);
     // сменился фильм, а колесо медленное или стоит: строки под названием выезжают шторкой по очереди, как текстовые блоки у Notturno
     if (f.id === nowId) return;
@@ -1766,6 +1778,9 @@ function initRoom(roomId) {
   const mkEl = html => { const t = document.createElement('template'); t.innerHTML = html; return t.content.firstElementChild; };
   const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
   const setAttr = (el, k, v) => { if (el.getAttribute(k) !== v) el.setAttribute(k, v); };
+  // строка-сгиб над теми, кто сегодня не участвует: их группы свёрнуты под неё, раскрываются по нажатию (выбор помнится)
+  let offOpen = ls.get('offOpen', false);
+  const offFold = mkEl(`<div class="r gh hv group-head off-fold" role="button" tabindex="0"><i class="hb"></i><span class="ld g-offld">${ICON.eyeOff}</span><b class="l1" title="Не участвуют сегодня">Не участвуют</b><span class="l2"><span class="i"></span></span><span class="n1"></span><span class="n2"></span><span class="ac">${ICON.chev}</span></div>`);
   function renderNow() {
     if (!state) return;
     $('#roomTitle').textContent = $('#roomTitleM').textContent = state.name;
@@ -1789,9 +1804,10 @@ function initRoom(roomId) {
     const used = myVotesUsed(), R = rules(), vMax = votesMax(myPid()), vWin = bonusVotesOf(myPid());
     // голоса — служебной строкой: точки (бонусные — контуром), «осталось/всего», объяснение в подсказке
     const vLeft = Math.max(0, vMax - used);
-    setHTML($('#myVotes'), `<span class="lb">Ваши голоса<span class="dots">${Array.from({ length: vMax }, (_, i) => `<i class="${i < vLeft ? 'on' : ''}${i >= R.votes ? ' bn' : ''}"></i>`).join('')}</span></span><span class="n">${vLeft}/${vMax}</span><span class="ac"><i class="q">?</i></span>`);
+    setHTML($('#myVotes'), `<span class="dots">${Array.from({ length: vMax }, (_, i) => `<i class="${i < vLeft ? 'on' : ''}${i >= R.votes ? ' bn' : ''}"></i>`).join('')}</span><b>${vLeft}/${vMax}</b>`);
+    $('#myVotes').setAttribute('aria-label', `Ваши голоса: ${vLeft} из ${vMax}`);
     renderCoins();
-    $('#myVotes').dataset.tt = `Сердечко у фильма — ваш голос: около +${R.points ?? 4}% колеса этому фильму, на фильм не больше одного своего.${vLeft ? '' : ' Голос можно снять и отдать другому.'}`
+    $('#myVotes').dataset.tt = `Ваши голоса. Сердечко у фильма — ваш голос: около +${R.points ?? 4}% колеса этому фильму, на фильм не больше одного своего.${vLeft ? '' : ' Голос можно снять и отдать другому.'}`
       + (vWin > 0 ? ` +${vWin} ${plural(vWin, 'голос', 'голоса', 'голосов')} за ${vWin >= 4 ? 'оценку 10' : 'хорошую оценку'} вашего фильма.` : vWin < 0 ? ` На ${-vWin} ${plural(-vWin, 'голос', 'голоса', 'голосов')} меньше за низкую оценку вашего фильма.` : '');
 
     // бонус или штраф человека — значком под его долей, подробности в подсказке
@@ -1822,15 +1838,25 @@ function initRoom(roomId) {
       g.films = [...g.films.filter(f => onWheel.has(f.id)), ...g.films.filter(f => !onWheel.has(f.id))];
       g.share = total ? g.films.reduce((a, f) => a + (W.get(f.id) || 0), 0) / total : 0;
     }
-    const ordered = [...groups.values()].sort((a, b) => (b.pid === myPid()) - (a.pid === myPid()) || b.films.length - a.films.length);
+    // неучаствующие — в конце, под сгибом; среди остальных сначала ваши, потом по числу фильмов
+    const ordered = [...groups.values()].sort((a, b) => isOff(a.pid) - isOff(b.pid) || (b.pid === myPid()) - (a.pid === myPid()) || b.films.length - a.films.length);
+    const offGroups = ordered.filter(g => isOff(g.pid));
     const fmtShare = s => `${(s * 100).toFixed(s < 0.1 ? 1 : 0).replace('.', ',')}%`;
-    // полоса долей: кусок на человека в цвете его ника, ширина — доля колеса
-    setHTML($('#shareBar'), ordered.filter(g => g.share > 0).map(g => `<i style="--c:${esc(authorColor(g.pid) || `hsl(${hue(g.name)} 55% 42%)`)};flex:${g.share.toFixed(4)}" title="${esc(g.name)} · ${fmtShare(g.share)}"></i>`).join(''));
     // строки списка живут между обновлениями: на голос меняются текст процента, сердечко и классы, а не весь список
     const list = $('#filmList');
     const seenGroups = new Set(), seenRows = new Set();
     let prevG = null;
     for (const g of ordered) {
+      if (g === offGroups[0]) {
+        const wantF = prevG ? prevG.nextElementSibling : list.firstElementChild;
+        if (wantF !== offFold) list.insertBefore(offFold, wantF);
+        prevG = offFold;
+        const names = offGroups.map(x => x.name);
+        setText(offFold.querySelector('.l2 .i'), names.length > 2 ? `${names.slice(0, 2).join(', ')} и ещё ${names.length - 2}` : names.join(', '));
+        setText(offFold.querySelector('.n1'), String(offGroups.length));
+        setAttr(offFold, 'aria-expanded', String(offOpen));
+        offFold.classList.toggle('open', offOpen);
+      }
       seenGroups.add(g.pid);
       let ge = groupEls.get(g.pid);
       if (!ge) {
@@ -1845,6 +1871,7 @@ function initRoom(roomId) {
       const closed = collapsed.has(g.pid), off = isOff(g.pid);
       ge.classList.toggle('closed', closed);
       ge.classList.toggle('off', off);
+      ge.classList.toggle('folded', off && !offOpen);
       setAttr(head, 'data-group', g.pid);
       setAttr(head, 'aria-expanded', String(!closed));
       setAttr(head, 'title', closed ? 'Развернуть' : 'Свернуть');
@@ -1905,6 +1932,7 @@ function initRoom(roomId) {
       while (prevR ? prevR.nextElementSibling : body.firstElementChild) (prevR ? prevR.nextElementSibling : body.firstElementChild).remove();
     }
     for (const [pid, ge] of groupEls) if (!seenGroups.has(pid)) { ge.remove(); groupEls.delete(pid); }
+    if (!offGroups.length) offFold.remove();
     for (const [id, row] of rowEls) if (!seenRows.has(id)) { row.remove(); rowEls.delete(id); }
     queueMicrotask(() => { seenFilms = new Set(state.films.map(f => f.id)); });
 
@@ -1936,9 +1964,7 @@ function initRoom(roomId) {
     $('#now').hidden = empty;
     if (!outShown) updateNow(wheel.items[wheel.currentIndex()]);
     if (empty) $('#wheelEmptyText').textContent = state.films.length ? 'Все фильмы уже выпали или не подходят под фильтры' : 'Колесо пустое';
-    $('#hubSub').textContent = counting || spinning ? '' : locked ? 'крутит создатель' : active.length < 2 ? 'нужно 2 фильма'
-      // часть фильмов выбыла или уже выпадала: в списке их больше, чем на колесе
-      : active.length < state.films.length ? `${active.length} на колесе` : `${active.length} ${plural(active.length, 'фильм', 'фильма', 'фильмов')}`;
+    $('#hubSub').textContent = counting || spinning ? '' : locked ? 'крутит создатель' : active.length < 2 ? 'нужно 2 фильма' : '';
 
     vis($('#stopBtn'), counting || Boolean(state.series));
     if (counting || state.series) $('#stopBtn').textContent = counting ? 'Отменить прокрут' : 'Остановить серию';
@@ -2006,9 +2032,7 @@ function initRoom(roomId) {
         ? (state.eliminated.length && active.length === 1 ? 'Остался один фильм. Чтобы начать заново, верните выбывших.'
           : state.films.length ? 'Для прокрута нужно хотя бы два фильма' : '')
         : state.eliminated.length ? `Осталось ${active.length} из ${elimTotal}`
-        : locked ? 'Крутит только создатель комнаты'
-        : settings.mode === 'elimination' ? 'Колесо выбивает по фильму, последний побеждает'
-        : 'Один прокрут выбирает фильм на вечер';
+        : locked ? 'Крутит только создатель комнаты' : '';
     }
     $('#stageStatus').classList.toggle('prog', prog && elimTotal > 1);
   }
@@ -2843,17 +2867,18 @@ function initRoom(roomId) {
     const author = personOf(h.film);
     const isAuthor = author === myPid();
     const mine = h.ratings?.[myPid()]?.score || 0;
-    // свёрнуто: свой фильм, оценки закрыты создателем или оценка уже стоит и минута на исправление прошла
+    // оценки для этого человека закрыты создателем
     const banned = !isAuthor && noRateMe();
-    const done = isAuthor || banned || (mine && rateLeft(h) <= 0);
     const wasCompact = box.classList.contains('compact');
-    box.classList.toggle('compact', done && rateOpen !== h.hid);
+    // свёрнуто всегда, пока карточку не раскрыли: шкала 1–10 открывается по нажатию, а не висит над списком
+    const folded = rateOpen !== h.hid;
+    box.classList.toggle('compact', folded);
     if (wasCompact !== box.classList.contains('compact') && box.firstElementChild) box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
     const a = avgRating(h);
     const avgT = a === null ? '' : a.toFixed(1).replace('.', ',');
     // свёрнуто — обычная строка списка в карточке: постер, название, ваша и средняя оценка, раскрыть
-    if (done && rateOpen !== h.hid) {
-      setHTML(box, `<div class="card"><button class="r hv rate-line" data-rate-open title="Подробнее"><i class="ld po" style="${posterStyle(h.film)}">${h.film.poster ? '' : initial(h.film.title)}</i><b class="l1">${esc(h.film.title)}</b><span class="l2"><span class="i">${isAuthor ? 'ваш фильм' : banned ? 'оценки для вас закрыты' : `ваша ${mine}`}${avgT ? ` · средняя ${avgT}` : ''}</span></span><span class="n1"></span><span class="n2"></span><span class="ac">${ICON.chev}</span></button></div>`);
+    if (folded) {
+      setHTML(box, `<div class="card"><button class="r hv rate-line" data-rate-open title="Подробнее"><i class="ld po" style="${posterStyle(h.film)}">${h.film.poster ? '' : initial(h.film.title)}</i><b class="l1">${esc(h.film.title)}</b><span class="l2"><span class="i">${isAuthor ? 'ваш фильм' : banned ? 'оценки для вас закрыты' : mine ? `ваша ${mine}` : 'оцените от 1 до 10'}${avgT ? ` · средняя ${avgT}` : ''}</span></span><span class="n1"></span><span class="n2"></span><span class="ac">${ICON.chev}</span></button></div>`);
       return;
     }
     const list = Object.entries(h.ratings || {}).filter(([pid]) => pid !== author);
@@ -2872,9 +2897,10 @@ function initRoom(roomId) {
     }
     const [top, scale, rated] = box.lastElementChild.children;
     // служебная строка: заголовок слева, «?» в колонке действия
-    setHTML(box.firstElementChild, `<span class="lb">Оцените фильм</span><span class="n"></span><span class="ac"><button type="button" class="hint" data-hint="${esc(effect)}" aria-label="Подсказка: что даёт оценка">?</button></span>`);
+    setHTML(box.firstElementChild, '<span class="lb">Оцените фильм</span><span class="n"></span><span class="ac"></span>');
+    box.firstElementChild.dataset.tt = effect;
     // фильм — строка с постером, средняя в колонке чисел; уже оцененный можно свернуть стрелкой в колонке действия
-    setHTML(top, `<div class="r rate-film"><i class="ld po" style="${posterStyle(h.film)}">${h.film.poster ? '' : initial(h.film.title)}</i><b class="l1">${esc(h.film.title)}</b><span class="l2"><span class="i">добавил(а) ${who}</span></span><span class="n1" title="Средняя оценка">${avgT}</span><span class="n2"></span><span class="ac">${done ? `<button type="button" class="rate-fold" data-rate-close title="Свернуть" aria-label="Свернуть">${ICON.chev}</button>` : ''}</span></div>`);
+    setHTML(top, `<div class="r rate-film"><i class="ld po" style="${posterStyle(h.film)}">${h.film.poster ? '' : initial(h.film.title)}</i><b class="l1">${esc(h.film.title)}</b><span class="l2"><span class="i">добавил(а) ${who}</span></span><span class="n1" title="Средняя оценка">${avgT}</span><span class="n2"></span><span class="ac"><button type="button" class="rate-fold" data-rate-close title="Свернуть" aria-label="Свернуть">${ICON.chev}</button></span></div>`);
     const scaleHtml = isAuthor ? '<p class="note">Это ваш фильм, его оценивают остальные.</p>' : rateScale(h);
     // своя оценка дошла: шкала та же, меняется только подсветка — правим на месте, не пересоздавая кнопки,
     // иначе следующее нажатие посреди перерисовки теряется. Пока своя оценка в пути, подсветку не трогаем
@@ -3378,8 +3404,11 @@ function initRoom(roomId) {
     const head = e.target.closest('[data-group]');
     // Enter и пробел на кнопках внутри шапки (отключить, бонус) нажимают их, а не сворачивают группу
     if (head && e.target === head && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleGroup(head); }
+    if (e.target.classList.contains('off-fold') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleOffFold(); }
   });
+  const toggleOffFold = () => { offOpen = !offOpen; ls.set('offOpen', offOpen); render(); };
   $('#filmList').addEventListener('click', async e => {
+    if (e.target.closest('.off-fold')) return toggleOffFold();
     const off = e.target.closest('[data-off]');
     if (off) return setPerson(off.dataset.off, { off: !isOff(off.dataset.off) });
     const head = e.target.closest('[data-group]');
@@ -3434,21 +3463,24 @@ function initRoom(roomId) {
   const fmtOdds = x => '×' + String(x).replace('.', ',');
   function renderCoins() {
     const row = $('#myCoins');
-    if (!row.firstChild) row.innerHTML = `<span class="lb">${Coins.ICON}<span class="lbt">Монеты</span><span class="bet-txt"></span></span><span class="n coin-n"></span><span class="ac"><i class="q">?</i></span>`;
+    if (!row.firstChild) row.innerHTML = `${Coins.ICON}<span class="coin-n"></span>`;
     const n = row.querySelector('.coin-n');
     if (!account.user) {
-      n.textContent = '—'; delete n.dataset.v;
+      n.textContent = '—'; delete n.dataset.v; $('#myBet').hidden = true;
       row.dataset.tt = 'Монеты и ставки — у тех, кто вошёл через Discord: они общие для всех комнат и не потеряются вместе с браузером.';
       return;
     }
     if (Date.now() > coinBusy) Coins.roll(n, myCoins());
     const bets = state.bets || [], mine = bets.find(b => b.pid === myPid());
     const title = id => state.films.find(f => f.id === id)?.title || 'фильм';
-    row.querySelector('.bet-txt').textContent = mine ? ` · ${mine.amount} на «${title(mine.filmId)}»${mine.locked ? ' в игре' : ''}` : '';
+    const bet = $('#myBet');
+    bet.hidden = !mine;
+    if (mine) { bet.dataset.film = mine.filmId; setHTML(bet, `${mine.amount} на «${esc(title(mine.filmId))}»${mine.locked ? ' · в игре' : ''}`); }
     row.dataset.tt = 'Монеты капают сами: +10 за сеанс, +20 когда выпал ваш фильм, +5 за оценку фильма, +15 когда ваш фильм оценили на 8+, +15 за победу в «Угадай мелодию». Не больше 60 в день.'
       + ' Тратятся на ставки (откройте фильм на колесе) и в магазине оформления — нажмите на эту строку. Коэффициент ставки обратен шансу фильма, не больше ×5, на шансы ставка не влияет.'
       + (bets.length ? ` Ставки сейчас: ${bets.map(b => `${b.name} — ${b.amount} на «${title(b.filmId)}»`).join(', ')}.` : '');
   }
+  $('#myBet').addEventListener('click', e => showDetail(state.films.find(f => f.id === e.currentTarget.dataset.film)));
   $('#myCoins').addEventListener('click', () => {
     if (!account.user) return;
     openProfile(myPid(), account.user.name);
