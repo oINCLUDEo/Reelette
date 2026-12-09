@@ -3482,7 +3482,7 @@ function initRoom(roomId) {
       try { await api(`/rooms/${roomId}/history/${h.hid}?cid=${encodeURIComponent(me.cid)}`, { method: 'DELETE' }); closeModal('#filmModal'); toast('Фильм вернулся на колесо'); }
       catch (err) { toast(err.message, true); }
     });
-    $('#filmDetail [data-bet]').forEach(b => b.addEventListener('click', () => placeBet(f, Number(b.dataset.bet))));
+    $$('#filmDetail [data-bet]').forEach(b => b.addEventListener('click', () => placeBet(f, Number(b.dataset.bet))));
     $('#filmDetail [data-bet-cancel]')?.addEventListener('click', () => placeBet(f, 0));
     $('#filmDetail [data-rm]')?.addEventListener('click', async () => { await removeFilm(f.id); closeModal('#filmModal'); });
     $('#filmDetail [data-vote-detail]')?.addEventListener('click', async () => {
