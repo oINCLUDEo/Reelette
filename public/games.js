@@ -825,6 +825,8 @@ function syncStage() {
   if (ring.anim) return;
   const list = alive(), sum = list.reduce((a, g) => a + 1 / gWeight(g), 0);
   ring.setItems(list.map(g => ringItem(g, 100 / gWeight(g) / sum)));
+  const { ids, out } = state.gameSeries, k = ids.indexOf(out.at(-1)); // вылетела — к метке подъезжает следующая по кругу
+  ring.front?.(k < 0 ? null : [...ids.slice(k), ...ids.slice(0, k)].find(id => !out.includes(id)));
   ring.setAngle(state.gameAngle);
 }
 // начали новый выбор, пока здесь смотрели на победившую: она гаснет, и кольцо собирается заново в той же сцене, как в комнате

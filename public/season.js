@@ -5,7 +5,7 @@
    Всё отвечает кольцу: крутится — снег подхватывает вокруг лампы, как в снежном шаре, и огни на борту бегут вместе с ним;
    пошёл прокрут — снег слетает с постеров (wheel.snow) и с кнопки. Включать ли вообще, решает newYear() из core.js. */
 const Season = (cv, ref, { seat } = {}) => {
-  let wheel = {}; // пока колеса нет, просто идёт снег
+  let wheel = {}, turn = 0; // пока колеса нет, просто идёт снег; turn — на сколько повернулся поднос
   const find = () => { const w = (typeof ref === 'function' ? ref() : ref) || {}; if (w !== wheel) { wheel = w; w.snow?.(active); } };
   const c = cv.getContext('2d'), BULBS = ['#FF4B4B', '#FFC247', '#3DDC84', '#4DA3FF', '#FF6BC1'], N = 48;
   let W = 0, H = 0, raf = 0, last = 0, active = false, quiet = false, heap = 0, spun = false, flash = 0, flakes = [], drift = 0, bench = null; // bench — где стоит кнопка со снегом
@@ -35,10 +35,11 @@ const Season = (cv, ref, { seat } = {}) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (cv.clientWidth !== W || cv.clientHeight !== H) size();
     c.clearRect(0, 0, W, H); find();
-    const vel = wheel.vel || 0, run = Boolean(wheel.anim), v = wheel.v, L = wheel.l;
+    const vel = (wheel.vel || 0) * (wheel.zoom || 1), run = Boolean(wheel.anim), v = wheel.v, L = wheel.l;
     if (run && !spun) shake();
     if (!run && spun) flash = 1;
     spun = run; flash = Math.max(0, flash - dt * 0.8);
+    turn += vel * dt;
     drift += (vel - drift) * Math.min(1, dt * 2.5); // воздух раскручивается и стихает не сразу
     const mx = v?.cx ?? W / 2, my = v ? v.cy : H / 2, day = L ? L.day.x : 1, lamp = wheel.glare || 0;
     const back = v ? wheel.point(0, 0.25, -1).y : 0; // дальние снежинки уходят за стол
@@ -70,7 +71,7 @@ const Season = (cv, ref, { seat } = {}) => {
     if (on < 0.02) return;
     c.globalCompositeOperation = 'lighter';
     for (let i = 0; i < N; i++) {
-      const a = (i / N + (wheel.turned || 0)) * Math.PI * 2, cs = Math.cos(a), sn = Math.sin(a);
+      const a = (i / N + turn) * Math.PI * 2, cs = Math.cos(a), sn = Math.sin(a);
       if (cs * v.D < 1.13) continue; // за бортом
       const p = wheel.point(sn * 1.068, 0, cs * 1.068), s = v.f / (v.D - cs) * 0.0052, k = i % BULBS.length;
       const tw = run ? 0.55 + 0.45 * Math.sin(now / 90 - i * 1.3) : flash > 0 ? 0.6 + 0.4 * Math.cos(flash * 19) : 0.62 + 0.38 * Math.sin(now / 900 + i * 2.4);

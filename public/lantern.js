@@ -37,6 +37,7 @@
      rect(id)          где постер сейчас: { left, top, width, height } в координатах окна; под меткой он ровный, 2:3, скругление 4,5 % ширины
      rect(id, true)    где он встанет под меткой, когда сцена успокоится
      hit(x, y)         фильм в этой точке окна
+     front(id)         какой фильм стоит под меткой, пока колесо не крутится; без него — тот, на который приходится угол сервера
      hold(angle)       вести кольцо вручную (прокрутка главной), hold(null) — отпустить
      lite(on)          лёгкий режим: обычная чёткость, без отражений и цвета на полу. html.fx-lite включает его сразу
      settle()          поставить всё на места без движения
@@ -49,6 +50,8 @@ const Lantern = (() => {
   const RB = 1.07, RF = 1.02;    // край подноса (кольцо постеров — радиус 1) и место постера под меткой
   const LR = 0.17, LH = 0.03;     // лампа: радиус и высота купола
   const FLOATS = 20, LEVELS = 6;
+  const SHOW = 30;               // столько постеров стоит на подносе разом. Фильмов больше — остальные подаются сзади из-под стола
+  const GLIDE = 0.75;            // пружина, которой соседи занимают место выбитого, а кольцо подводит следующего к метке
   const FINISH = { gold: 1, foil: 2, neon: 3, frost: 4 };
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), mix = (a, b, k) => a + (b - a) * k;
   const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
@@ -94,12 +97,12 @@ float noise(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.54
   const VS_ROOM = `#version 300 es
 void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0., 1.); }`;
   const FS_ROOM = COMMON + `
-uniform sampler2D uRing; uniform vec4 uSpot; uniform vec4 uWords; uniform float uSeen, uSmear, uSoft, uShow, uFloor; out vec4 o;
+uniform sampler2D uRing; uniform vec4 uSpot; uniform vec4 uWords; uniform float uSeen, uSmear, uSoft, uShow, uFloor, uPart; out vec4 o;
 vec3 film(float u, float v, float lod) { vec4 t = textureLod(uRing, vec2(u, v), lod); return t.rgb + (1. - t.a) * uTone * .05; }
 // свет лампы проходит сквозь постеры, как сквозь слайды, и ложится на пол их цветами
 vec3 thrown(vec3 q) {
   float r = max(length(q.xz), 1.), a = atan(q.x, q.z);
-  vec3 c = film(a / TAU - uSeen, .06 + .9 * (1. - 1. / r), uSoft + 3. * smoothstep(1., 2., r) + uSmear);
+  vec3 c = film(a / TAU * uPart - uSeen, .06 + .9 * (1. - 1. / r), uSoft + 3. * smoothstep(1., 2., r) + uSmear);
   float y = dot(c, vec3(.3, .5, .2)); c = max(mix(vec3(y), c, 1.5), 0.); c = mix(c, uTone * y * 1.6, uSmear * .2);
   return c * (1. - uLight.w) / (1. + uSmear * .3) * smoothstep(3., 1.05, r) / (1. + 16. * (r - 1.) * (r - 1.) + 3. * (r - 1.));
 }
@@ -302,10 +305,10 @@ void main() {
       this.c = { cx: new Spring(0, 0.6, 0.05), bottom: new Spring(0, 0.6, 0.05), width: new Spring(800, 0.6, 0.05), E: new Spring(0.6), D: new Spring(2, 0.6), front: new Spring(300, 0.6, 0.05), th: new Spring(0.02, 0.6) };
       this.l = {}; for (const k in LIGHT.rest) this.l[k] = new Spring(k === 'dim' ? 1 : 0, 0.9, 1e-3); // темно, пока не пришли фильмы
       this.amp = new Spring(1, 0.35); this.high = new Spring(0.2, 0.6, 1e-5); this.pulse = new Spring(0, 0.5); this.kick = new Spring(0, 0.28); this.kick.b = 0.45; this.sharp = new Spring(0, 0.25);
-      this.gap = new Spring(1, 0.6, 1e-5); this.even = new Spring(0, 0.9, 1e-4); this.tip = new Spring(0, 0.4, 1e-3); this.cap = new Spring(0, 5, 1e-3); // наименьшее место постера, доля круга; насколько дуги сейчас равны местам постеров (stand); видна ли метка; сколько снега намело (snow)
-      this.springs = [...Object.values(this.c), ...Object.values(this.l), this.amp, this.high, this.pulse, this.kick, this.sharp, this.gap, this.even, this.tip, this.cap];
+      this.tip = new Spring(0, 0.4, 1e-3); this.cap = new Spring(0, 5, 1e-3); // видна ли метка; сколько снега намело (snow)
+      this.springs = [...Object.values(this.c), ...Object.values(this.l), this.amp, this.high, this.pulse, this.kick, this.sharp, this.tip, this.cap];
       this.ready = new Promise(ok => { this.stands = ok; });
-      this.thin = 1; this.mode = 'rest'; this.z = 0; this.vel = 0; this.seen = null; this.cells = new Map();
+      this.thin = 1; this.mode = 'rest'; this.z = 0; this.vel = 0; this.seen = null; this.cells = new Map(); this.zoom = 1; this.count = 0; this.tie = null;
       this.soft = Lantern.kind() === 'cpu'; this.crisp = false; this.hallAt = 0; // рисует процессор: зал в низкой чёткости, начисто — когда всё встало
       this.small = this.soft || document.documentElement.classList.contains('fx-lite');
       this.data = new Float32Array(FLOATS * 512);
@@ -443,7 +446,7 @@ void main() {
     // поза покоя: кольцо во всю ширину, метка на своём месте, дальние постеры не выше top, лампа видна над передним постером.
     // Высоту камеры считаем по высоте места; тесно — камера подходит ближе (широкий угол): передняя половина кольца растёт, дальняя уходит вглубь
     fit(n) {
-      if (this.fitN === n) return this.home0; this.fitN = n; n = Math.max(n, 12); // пустой стол и несколько фильмов — вид как на двенадцать: добавили второй, и стол не съёжился
+      if (this.fitN === n) return this.home0; this.fitN = n; n = clamp(n, 12, SHOW); // пустой стол и несколько фильмов — вид как на двенадцать: добавили второй, и стол не съёжился
       const U = this.unit, b = this.box, size = this.size(n), width = b.width * mix(0.58, 1, smooth(1, 20, n)) * mix(1, 1.3, smooth(70, 200, n)), rows = Math.max(80, b.bottom - b.top - 46 * U);
       for (let D = 2.3; ; D -= 0.05) {
         const f = width / 2 * Math.sqrt(D * D - RB * RB) / RB, q = 1 / (D - RB) - 1 / (D + 1);
@@ -453,19 +456,15 @@ void main() {
         if (room >= b.frontHeight || D < 1.5) return this.home0 = { width, E, D, h, front: Math.max(Math.min(b.frontHeight, room), b.frontHeight * 0.6), th: 24 * U * (D - RB) / f };
       }
     }
-    // высота постеров в кольце: у всех одна, по узким местам. Не поместились на своих дугах — расступятся (spread)
-    size(n) {
-      const w = this.items.filter(i => !i.dying && i.target > 0).map(i => i.target).sort((a, b) => a - b), T = w.reduce((a, b) => a + b, 0) || 1;
-      const low = (w[Math.floor(w.length * 0.15)] || 1) / T * TAU, avg = TAU / Math.max(1, n);
-      return Math.min(clamp(low * 0.98, avg * 0.8, avg * 0.94) * 1.5, 0.8);
-    }
+    // высота постеров в кольце: у всех одна, стоят почти вплотную
+    size(n) { return Math.min(TAU / n * 0.88 * 1.5, 0.8); }
     // куда ехать камере: в покое ближе к столу, на ходу общий план, на последних фильмах — наезд
     pose(run, now) {
       const n = this.alive, p = this.fit(n), b = this.box, c = this.c, rest = !run && (this.mode === 'rest' || this.mode === 'dim');
       let t = p, r = 0.6;
       if (this.calm) t = p;
       else if (rest) { this.z = 0; if (this.mode === 'dim') t = { ...p, width: p.width * 0.9, front: p.front * 0.85 }; r = 0.9; } else {
-        if (run) this.z = now < run.start + run.wind ? 0 : (1 - smooth(1.4, 9, this.rush)) * smooth(1500, 6000, run.dur);
+        if (run) this.z = now < run.start + run.wind ? 0 : (1 - smooth(1.4, 9, this.rush)) * smooth(3500, 6500, run.dur);
         const wide = { width: b.width * mix(0.7, 1, smooth(1, 12, n)), E: p.E * 0.74, D: p.D + 0.1, front: p.front }, z = this.z;
         t = { width: mix(wide.width, p.width * 1.5, z), E: mix(wide.E, p.E * 0.5, z), D: mix(wide.D, p.D + 0.1, z), th: p.th, front: mix(wide.front, Math.min(b.frontHeight * 1.4, (b.bottom - b.top) * 0.8), z) };
         r = 1.5;
@@ -509,22 +508,26 @@ void main() {
     // победителя показывает страница (спрятан здесь) — в темноте не остаётся ни одного постера. Иначе (главная) передний и есть победитель, он горит
     hide(id) { this.hidden = id == null ? null : new Set([id].flat()); if (this.hidden && this.mode === 'winner') this.solo = false; this.stripOld = true; this.wake(); }
     land() { super.land(); this.pulse.v = 9; this.wake(); }
-    settle() { for (const s of [...this.springs, this.off]) s.snap(); for (const i of this.items) { i.w = i.target; const k = this.look(i); k.sink.snap(0); k.glow.snap(); } this.wake(); }
+    settle() { for (const s of [...this.springs, this.off]) s.snap(); for (const i of this.items) { i.w = i.target; const k = this.look(i); k.sink.snap(0); k.glow.snap(); k.here.snap(); } this.wake(); }
 
     setItems(list, opt) {
+      const id = this.tie ?? this.curId, was = this.seen != null && id != null ? this.centre(id) : null;
       super.setItems(list, opt);
       const keep = new Set(this.items.map(i => i.id)); for (const id of this.looks.keys()) if (!keep.has(id)) this.looks.delete(id);
       this.sum = this.items.reduce((a, i) => a + i.target, 0) || this.sum;
       this.fitN = null; this.stripOld = true;
       if (!this.known) { // фильмы пришли впервые: камера и угол уже на месте, кольцо стоит, свет разгорается сразу
         this.known = this.fresh = true; this.seen = null; this.off.snap(0); this.dawn = performance.now(); this.light(this.mode, this.spotAt);
-        this.gap.snap(0.82 / Math.max(1, this.alive));
         if (this.box) { this.pose(null); this.high.snap(); for (const s of Object.values(this.c)) s.snap(); }
       }
+      if (opt?.snap) for (const i of this.items) this.look(i).here.snap(1);
       this.spread();
+      // список сменился разом — фильм у метки остаётся, где был
+      const now = was == null ? null : this.centre(id); if (now != null) { this.turned += was - now; this.aim += was - now; }
       clearTimeout(this.late); this.late = setTimeout(() => this.wake(), 1700); // постер так и не пришёл — встанет карточка с названием
       this.wake();
     }
+    front(id) { this.ahead = id; this.wake(); }
     setAngle(a) {
       if (this.anim) return;
       const same = this.home != null && Math.abs(near(a - this.home)) < 1e-6; this.home = a;
@@ -538,11 +541,11 @@ void main() {
       const w = this.anim && this.items.find(i => i.id === spin.filmId); if (w?.poster) this.fetchBig(w.poster); // победителя грузим заранее: остановится уже чётким
       this.wake();
     }
-    turnTo(id) { if (this.anim || this.centre(id) == null) return; this.held = false; this.pick = id; this.off.b = 0; this.off.r = 0.8; this.wake(); }
+    turnTo(id) { if (this.anim || !this.items.some(i => i.id === id && !i.dying)) return; this.held = false; this.pick = id; this.off.b = 0; this.off.r = 0.8; this.wake(); }
     hold(a) {
       if (this.anim) return;
       if (a != null) { if (!this.held) { this.held = true; this.pick = null; this.off.snap(0); } this.rot = a; } else if (this.held) { // отпустили: кольцо докатывается до ближайшего фильма
-        this.held = false; const v = clamp(this.vel, -1.6, 1.6), id = this.items[this.indexAt(this.seen + clamp(v * 0.3, -0.4, 0.4))]?.id;
+        this.held = false; const z = this.zoom, v = clamp(this.vel, -1.6 / z, 1.6 / z), id = this.items[this.placeAt(-this.turned - clamp(v * 0.3, -0.4 / z, 0.4 / z))]?.id;
         this.off.v = v; if (id != null) this.turnTo(id);
       }
       this.wake();
@@ -556,7 +559,7 @@ void main() {
         if (!d) { const it = e.pointerType === 'mouse' && !this.anim && this.hit(e.clientX, e.clientY), id = it ? it.id : null; if (id !== this.over) { this.over = id; cv.style.cursor = id ? 'pointer' : ''; this.wake(); } return; }
         const dx = e.clientX - d.x; if (!d.moved && Math.abs(dx) < 6) return;
         if (!d.moved) { d.moved = true; d.x = e.clientX; d.rot = this.turned; this.over = null; cv.style.cursor = 'grabbing'; return; }
-        this.hold(-this.slide(-d.rot - dx * (this.v.D - 1) / this.v.f / TAU, true)); // палец держит ту точку кольца, которую взял
+        this.hold(-this.slide(-d.rot - dx * (this.v.D - 1) / this.v.f / TAU / this.zoom, true)); // палец держит ту точку кольца, которую взял
       });
       const up = e => { if (!d) return; const moved = d.moved; d = null; cv.style.cursor = ''; if (moved) this.hold(null); else tap = e.type === 'pointerup'; };
       cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -567,77 +570,76 @@ void main() {
 
     // ---- угол ----
     get alive() { let n = 0; for (const i of this.items) if (!i.dying && i.target > 0) n++; return n; }
-    centre(id) { let a = 0; for (const i of this.items) { if (i.id === id) return i.dying ? null : (a + i.w / 2) / this.total; a += i.w; } return null; }
-    indexAt(angle) { const r = this.rot; this.rot = angle; const i = super.currentIndex(); this.rot = r; return i; }
-    // повернули рукой или идёт прокрут — название меняется вместе с картинкой; в остальное время фильм определяет угол сервера
-    currentIndex() { return (this.pick != null || this.anim) && this.seen != null ? this.indexAt(this.seen) : super.currentIndex(); }
-
-    // Дуги на борту честные, а постеры стоят ровнее: место каждого (d, доля круга) не меньше gap, остаток делят широкие дуги.
-    // Новый и выбывший фильм занимает место постепенно, вместе с дугой
-    spread() {
-      const T = this.total || 1, low = i => Math.min(this.gap.x, i.w / T * 4); let k = 1, sum = 0;
-      for (let j = 0; j < 4; j++) { let kept = 0, free = 0; for (const i of this.items) if (i.w / T * k < low(i)) kept += low(i); else free += i.w / T; if (free) k = Math.max(0, 1 - kept) / free; }
-      for (const i of this.items) sum += i.d = Math.max(i.w / T * k, low(i));
-      for (const i of this.items) i.d /= sum || 1;
+    // середина места фильма и чьё место в этой точке, доли круга
+    centre(id) { let a = 0; for (const i of this.items) { if (i.id === id) return a + i.d / 2; a += i.d; } return null; }
+    placeAt(p) { p -= Math.floor(p); let a = 0; for (let j = 0; j < this.items.length; j++) { a += this.items[j].d; if (p < a) return j; } return this.items.length - 1; }
+    // под меткой, пока колесо стоит: кого подвели рукой, кого назвала страница (front), иначе — на кого приходится угол сервера.
+    // Считаем по долям, к которым всё идёт, а не по нынешним: иначе, пока они перетекают, фильм сменился бы несколько раз
+    restId() {
+      const on = this.items.filter(i => !i.dying && i.target > 0), has = id => id != null && on.some(i => i.id === id);
+      if (has(this.pick)) return this.pick; if (has(this.ahead)) return this.ahead;
+      let p = (((-this.rot) % 1) + 1) % 1 * on.reduce((a, i) => a + i.target, 0); return (on.find(i => (p -= i.target) < 0) || on.at(-1))?.id ?? null;
     }
-    // точка круга на дугах → та же точка между постерами (back — обратно): под меткой всегда тот фильм, чья дуга
+    // на ходу и под рукой фильм определяет картинка
+    currentIndex() {
+      if (this.seen == null) return super.currentIndex();
+      const i = this.tie == null || this.pick != null ? -1 : this.items.findIndex(x => x.id === this.tie); return i < 0 ? (this.items.length ? this.placeAt(-this.turned) : -1) : i;
+    }
+
+    // У всех фильмов место одинаковое (d, доля круга фильмов): без пробелов, шанс написан под названием. Новый и выбывший занимают место
+    // постепенно (here). zoom — во сколько раз круг фильмов длиннее подноса
+    spread() {
+      let n = 0; for (const i of this.items) n += this.look(i).here.x;
+      this.count = n; this.zoom = Math.max(1, n / SHOW); for (const i of this.items) i.d = n ? this.look(i).here.x / n : 1 / this.items.length;
+    }
+    // точка круга долей, по которым считает сервер, → та же точка между постерами (back — обратно): под меткой всегда тот фильм, чья доля
     slide(p, back) {
       const T = this.total || 1, n = Math.floor(p), x = p - n; let a = 0, b = 0;
       for (const i of this.items) { const A = back ? i.d : i.w / T, B = back ? i.w / T : i.d; if (x < a + A) return n + b + (x - a) / A * B; a += A; b += B; }
       return p;
     }
 
-    // угол дуг → угол самого кольца с постерами
+    // угол сервера → угол самого кольца с постерами
     ringAt(seen) { return -this.slide(-seen); }
 
-    // Ход считается по кольцу, а не по дугам: оно едет ровно, как один тяжёлый диск, и встаёт в любой точке, а под меткой тот фильм, чей постер
-    // под ней. Угол на дугах (seen) выводится из угла кольца (turned); в конце прокрута оба приходят ровно на угол сервера
+    // Ход считается по самому кольцу (turned): оно едет ровно, как один тяжёлый диск, и встаёт в любой точке, а под меткой тот фильм, чей постер
+    // под ней. На стоянке кольцо привязано к своему фильму (tie): места вокруг меняются, а он не дрогнет. off — сколько ему ещё ехать до метки
     follow(run, real, dt) {
-      const T = this.total, off = this.off, first = this.seen == null;
-      const go = live => {
-        const was = this.turned, now = this.aim + off.x;
-        this.vel = first ? 0 : near(now - was) / real; this.turned = now; this.seen = -this.slide(-now, true); return live;
+      const off = this.off, first = this.seen == null;
+      const go = (aim, live) => {
+        const now = aim + off.x; this.vel = first ? 0 : near(now - this.turned) / real; this.aim = aim; this.turned = now; this.seen = -this.slide(-now, true);
+        if (run) this.speed = Math.abs(this.vel); return live || Math.abs(this.vel) > 1e-5;
       };
-      if (this.still && !first) return go(off.step(dt)); // искра ещё летит: кольцо стоит, где стояло
-      if (this.pick != null) { const c = this.centre(this.pick); if (c == null) this.pick = null; else this.rot = -c; }
-      this.rush = Math.max(this.speed * this.alive, this.speed * 8);
-      let aim, rest = 0;
-      if (run) {
-        const a = this.ringAt(run.from), z = this.ringAt(run.to);
-        aim = a + (z - a) * (this.rot - run.from) / (run.to - run.from); this.togo = Math.abs(z - aim) * this.alive;
-      } else if (this.was) { aim = this.aim; this.stopAt = performance.now(); } // только что встало
-      else if (!first && (rest = (this.stopAt || -450) + 450 - performance.now()) > 0 && this.pick == null) aim = this.aim; // миг стоит там, где остановилось
-      else {
-        aim = this.rot;
-        if (T && !this.held) { // потом фильм под меткой выходит вперёд и встаёт ровно
-          const p = (((-this.rot) % 1) + 1) % 1 * T, i = super.currentIndex(); let a = 0; for (let j = 0; j < i; j++) a += this.items[j].w;
-          aim += (p - a - this.items[i].w / 2) / T;
-        }
-        aim = this.ringAt(aim);
-      }
-      if (first) { this.aim = this.turned = aim; this.aimV = 0; }
-      const v = (aim - this.aim) / real;
-      if (!run || run !== this.was) { // кольцо не крутится: любую перемену угла проезжаем, а не перескакиваем
-        if (this.was && !run) { off.v += this.aimV; off.r = 1; off.b = 0; }
-        if (run) { off.r = clamp(run.dur / 6000, 0.3, 1); off.b = 0; if (this.mode === 'rest' || this.mode === 'dim') this.light('spin'); }
-        if (!this.held) off.x += near(this.aim - aim);
-        this.aimV = 0;
-      } else {
-        const dv = v - this.aimV; // рывок скорости (прокрут трогается сразу на полном ходу) превращаем в разгон
-        if (Math.abs(dv) > Math.max(0.3, Math.abs(this.aimV) * 0.25)) { off.x -= dv * real; off.v -= dv; }
-        this.aimV = v;
-      }
+      if (this.still && !first) return go(this.aim, off.step(dt)); // искра ещё летит: кольцо стоит, где стояло
+      this.rush = Math.abs(this.vel) * this.count;
       if (this.was && !this.anim && this.mode === 'spin') this.light('focus');
-      const turned = this.was !== run; this.was = run; this.aim = aim;
+      const turned = this.was !== run, ended = turned && !run; this.was = run;
       if (turned) { this.lag = this.before = 0; this.paced = -3; if (this.thin < 1 && !this.soft) this.resize(); }
-      return go(off.step(dt)) || rest > 0 || Math.abs(this.vel) > 1e-5;
+      if (run) {
+        // фильмов больше, чем видно, — лишние полные круги пропускаем: по подносу их пройдёт столько же, сколько в обычной комнате
+        const z = this.ringAt(run.to), Z = this.zoom; let way = z - this.ringAt(run.from);
+        if (Z > 1) { const whole = Math.floor(way + 1e-9), part = way - whole; let n = clamp(Math.round((way - part * Z) / Z), 0, whole); if ((part + n) * Z < 1.2) n = Math.min(whole, n + 1); way = part + n; }
+        const aim = z - way * (run.to - this.rot) / (run.to - run.from); this.togo = Math.abs(z - aim) * this.count; this.tie = null;
+        if (first) { off.snap(0); this.turned = aim; } else if (turned) { off.x = near(this.turned - aim); off.r = clamp(run.dur / 6000, 0.3, 1); off.b = 0; this.aimV = 0; if (this.mode === 'rest' || this.mode === 'dim') this.light('spin'); }
+        const v = turned ? 0 : (aim - this.aim) / real, dv = v - this.aimV; // рывок скорости (прокрут трогается сразу на полном ходу) превращаем в разгон
+        if (!turned && Math.abs(dv) > Math.max(0.3, Math.abs(this.aimV) * 0.25)) { off.x -= dv * real; off.v -= dv; }
+        this.aimV = v;
+        return go(aim, off.step(dt));
+      }
+      if (ended) this.stopAt = performance.now();
+      if (this.held) { this.tie = null; const aim = this.ringAt(this.rot); if (first) this.turned = aim; return go(aim, off.step(dt)); }
+      if (!first && (ended || this.paused)) return go(this.aim, off.step(dt)) || true; // миг стоит там, где остановилось
+      const id = this.restId(), c = id == null ? null : this.centre(id);
+      if (c == null) return go(first ? 0 : this.aim, off.step(dt));
+      if (first) { off.snap(0); this.turned = -c; } else if (id !== this.tie) { off.x = near(this.turned + c); if (this.pick == null) { off.r = GLIDE; off.b = 0; } }
+      this.tie = id; return go(-c, off.step(dt));
     }
 
     // ---- кадр ----
     wake() { if (this.gl && !this.raf) this.raf = requestAnimationFrame(t => this.frame(t)); }
     look(it) {
       let k = this.looks.get(it.id);
-      if (!k) this.looks.set(it.id, k = { sink: new Spring(this.fresh ? 0 : 1, 0.7, 1e-3), glow: new Spring(1, 0.4, 1e-3), lift: new Spring(0, 0.3, 1e-3), swap: new Spring(1, 0.6, 1e-3), lit: 0, key: null, born: performance.now() });
+      if (!k) this.looks.set(it.id, k = { here: new Spring(this.fresh ? 1 : 0, GLIDE, 1e-3), sink: new Spring(this.fresh ? 0 : 1, 0.7, 1e-3), glow: new Spring(1, 0.4, 1e-3), lift: new Spring(0, 0.3, 1e-3), swap: new Spring(1, 0.6, 1e-3), lit: 0, key: null, born: performance.now() });
       return k;
     }
     frame(now) {
@@ -649,6 +651,10 @@ void main() {
         const d = it.target - it.w; if (!d) continue;
         it.w = Math.abs(d) < T * 1e-5 ? it.target : it.w + d * (1 - Math.exp(-dt * (it.dying ? 3.2 : 5))); live = this.stripOld = true;
       }
+      // места — раньше хода и тем же шагом времени: иначе на задержавшемся кадре кольцо уезжало вперёд своих постеров и дёргалось обратно.
+      // Выбитый держит место, пока кольцо стоит у метки (paused), потом соседи сходятся
+      this.paused = !this.anim && !this.was && this.pick == null && (this.stopAt || -450) + 450 > performance.now();
+      for (const it of this.items) { const h = this.look(it).here; h.to(it.dying && !this.paused ? 0 : 1); if (h.step(dt)) live = this.stripOld = true; }
       this.turn(now, dt); this.spread();
       const go = this.anim ? this.anim.start + this.anim.wait : 0, run = this.anim && now >= go ? this.anim : null; // go — когда кольцо тронется
       this.still = Boolean(this.anim && !run && now >= this.anim.start);
@@ -657,9 +663,9 @@ void main() {
       const was = this.curId; this.notice(); if (was !== this.curId && was != null) this.kick.v += clamp(this.vel * 60, -7, 7);
       if (this.box) this.pose(run, now);
       // ход — какую часть своей ширины постер проезжает за кадр: от него и размер переднего постера, и переход к ленте
-      this.move = Math.abs(this.vel) * TAU / 60 / Math.max(0.05, this.high.x / 1.5); this.amp.to(run ? 1 - smooth(0.2, 0.7, this.togo) : 1 - smooth(0.03, 0.1, this.move), run ? 0.6 : 0.35); this.even.to(run ? 1 : 0);
+      this.move = Math.abs(this.vel) * this.zoom * TAU / 60 / Math.max(0.05, this.high.x / 1.5); this.amp.to(run ? 1 - smooth(0.2, 0.7, this.togo) : this.held || this.pick != null ? 1 - smooth(0.03, 0.1, this.move) : 1, 0.6);
       if (run) this.l.focus.to(this.z * 0.8, 1);
-      this.tip.to(this.alive ? 1 : 0); this.gap.to(0.82 / Math.max(1, this.alive));
+      this.tip.to(this.alive ? 1 : 0);
       this.cap.to(this.snowy && !this.anim && Math.abs(this.vel) < 0.4 ? 1 : 0, this.anim || !this.snowy ? 0.5 : 5);
       live = this.feed(now, run) || live;
       for (const s of this.springs) live = s.step(dt) || live;
@@ -670,7 +676,7 @@ void main() {
         const lit = it.id === this.curId ? 1 : 0, d = lit - k.lit; if (Math.abs(d) > 0.004) { k.lit += d * (1 - Math.exp(-dt * 16)); live = true; } else k.lit = lit;
         if (k.sink.step(dt)) live = this.stripOld = true; for (const s of [k.glow, k.lift, k.swap]) live = s.step(dt) || live;
       }
-      const gone = i => i.target <= 0 && i.w <= T * 2e-4 && this.look(i).sink.x >= 0.98;
+      const gone = i => i.target <= 0 && i.w <= T * 2e-4 && this.look(i).here.x < 0.004 && (this.look(i).sink.x >= 0.98 || this.hidden?.has(i.id));
       if (this.items.some(gone)) { this.items = this.items.filter(i => !gone(i)); this.stripOld = true; }
       if (this.fly && (live = true, (this.fly.t += dt / 0.3) >= 1)) { this.fly = null; this.pulse.v = 14; }
       if (this.crisp && (live || run)) { this.crisp = false; this.resize(); }
@@ -737,27 +743,22 @@ void main() {
 
     // где стоит каждый постер
     stand(v) {
-      const even = this.even.x, arcs = this.turned + near(this.seen - this.turned) * (1 - even); // постеры повёрнуты на turned, дуги — на seen
-      const T = this.total || 1, amp = this.amp.x, h0 = this.high.x, hf = this.c.front.x * (v.D - RF) / v.f, gap = 18 * this.unit, list = this.order = [];
+      const Z = this.zoom, slot = TAU * Z / Math.max(1, this.count), amp = this.amp.x, h0 = this.high.x, hf = this.c.front.x * (v.D - RF) / v.f, gap = 18 * this.unit, list = this.order = [];
       const open = (this.c.front.x / 3 + gap) * (v.D - 1) / v.f; // половина места под крупный постер, рад
-      const turn = 0.4 * smooth(0.22, 0.36, this.gap.x * TAU) + 1e-3; // сбоку постер стоял бы к нам ребром: в редком кольце он доворачивается лицом, в плотном загородил бы соседей
-      let a = 0, b = 0, half = Math.PI;
+      const turn = 0.4 * smooth(0.27, 0.44, slot) + 1e-3; // сбоку постер стоял бы к нам ребром: в редком кольце он доворачивается лицом, в плотном загородил бы соседей
+      const more = clamp((Z - 1) * 30, 0, 1); // фильмов больше, чем мест: сзади крайние уходят в стол и выходят из него
+      let b = 0; const push = [];
       for (const it of this.items) {
-        const k = this.look(it), part = mix(it.w / T, it.d, even), span = part * TAU; k.span = span; k.th = near(a + part / 2 + arcs) * TAU; a += part; k.it = it; list.push(k);
-        k.room = it.d * TAU; k.at = near(b + it.d / 2 + this.turned) * TAU; b += it.d;
-        if (Math.abs(k.th) <= span / 2 + 1e-9) half = span / 2;
-      }
-      const push = [];
-      for (const k of list) {
-        const out = Math.abs(k.th) - k.span / 2, x = out <= 0 ? Math.abs(k.th) / (k.span / 2 || 1) : 1 + out / half;
-        k.up = x < 2 ? Math.cos(Math.PI * x / 4) ** 2 * amp : 0;
-        if (k.up > 0.001) push.push(k);
+        const k = this.look(it), u = (k.at = near(b + it.d / 2 + this.turned) * TAU * Z, Math.abs(k.at) / slot); b += it.d;
+        k.it = it; k.th = k.at; k.room = k.span = it.d * TAU * Z; k.out = Math.abs(k.at) > Math.PI; list.push(k);
+        k.up = u < 1 ? Math.cos(Math.PI / 2 * u) ** 2 * amp * Math.min(1, k.here.x) : 0; if (k.up > 0.001) push.push(k);
       }
       for (const k of list) {
         // соседи расступаются перед крупным постером, к дальней стороне кольца сдвиг сходит на нет
-        let s = 0; for (const p of push) if (p !== k) s += p.up * Math.max(0, open + h0 / 3 - (p.room + k.room) / 2) * Math.sign(k.at - p.at);
-        const th = k.at + s * (1 - Math.abs(k.at) / Math.PI), up = k.up, sn = Math.sin(th), cs = Math.cos(th), r = mix(1, RF, up);
-        const sink = clamp(k.sink.x, 0, 1), h = mix(h0, hf, up), w = h / 1.5;
+        const far = Math.min(1, Math.abs(k.at) / Math.PI);
+        let s = 0; for (const p of push) if (p !== k) s += p.up * Math.max(0, open + h0 / 3 - (p.room + k.room) / 2) * clamp((k.at - p.at) / slot * 2, -1, 1);
+        const th = clamp(k.at, -Math.PI, Math.PI) + s * (1 - far), up = k.up, sn = Math.sin(th), cs = Math.cos(th), r = mix(1, RF, up);
+        const sink = k.low = Math.max(clamp(k.sink.x, 0, 1), more * smooth(Math.PI - 1.5 * slot, Math.PI - 0.35 * slot, Math.abs(k.at))), h = mix(h0, hf, up), w = h / 1.5;
         // face — угол к зрителю: ближние стоят лицом наружу, дальние (больше прямого) — внутрь кольца, картинку не зеркалим
         const face = th + Math.atan2(sn * r, v.D - cs * r), tf = (th - Math.PI * Math.sign(face) * smooth(-turn, turn, Math.abs(face) - Math.PI / 2)) * (1 - up);
         k.a = th; k.w = w; k.h = h; k.x = sn * r; k.y = k.lift.x * 0.018; k.zz = cs * r;
@@ -770,7 +771,7 @@ void main() {
     // полоса: все постеры подряд, как они идут по кругу. Из неё лента на быстром ходу и цвет на полу
     strip() {
       const gl = this.gl; let a = 0; this.n = 0; this.stripH = this.high.x;
-      for (const it of this.items) { const k = this.look(it), w = it.d, half = Math.min(w * 0.49, this.high.x / 3 / TAU); if (k.key && !this.hidden?.has(it.id)) this.put(5, a + w / 2, 0, 0, half, 0, 0, 0, 1 - clamp(k.sink.x, 0, 1), 0, 1, 1, this.cells.get(k.key) ?? 0, clamp(k.sink.x, 0, 1), 0, 0, 0, 0, 1); a += w; }
+      for (const it of this.items) { const k = this.look(it), w = it.d, half = Math.min(w * 0.49, this.high.x / 3 / TAU / this.zoom); if (k.key && !this.hidden?.has(it.id)) this.put(5, a + w / 2, 0, 0, half, 0, 0, 0, 1 - clamp(k.sink.x, 0, 1), 0, 1, 1, this.cells.get(k.key) ?? 0, clamp(k.sink.x, 0, 1), 0, 0, 0, 0, 1); a += w; }
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.ring, 0);
       gl.viewport(0, 0, this.strips, this.strips / 16); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       this.flush(1, this.big);
@@ -780,7 +781,7 @@ void main() {
     flush(flat, ring) {
       const gl = this.gl, { p, u } = this.card; if (!this.n) return;
       gl.useProgram(p); gl.bindVertexArray(this.vao); this.common(u);
-      gl.uniform1f(u.uFlat, flat); gl.uniform1f(u.uBlur, clamp(Math.abs(this.vel) / 60, 0, 0.07)); gl.uniform2fv(u.uCrop, this.crop || [1, 1]);
+      gl.uniform1f(u.uFlat, flat); gl.uniform1f(u.uBlur, Math.min(Math.abs(this.vel) / 60, 0.07 / this.zoom)); gl.uniform2fv(u.uCrop, this.crop || [1, 1]);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.big); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, ring); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.films);
       gl.uniform1i(u.uFilms, 0); gl.uniform1i(u.uRing, 1); gl.uniform1i(u.uBig, 2);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo); gl.bufferData(gl.ARRAY_BUFFER, this.data.subarray(0, this.n * FLOATS), gl.STREAM_DRAW);
@@ -814,7 +815,7 @@ void main() {
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.ring); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(u.uRing, 1);
       const cur = this.looks.get(this.curId), s = this.spotAt || { x: v.cx, bottom: v.cy + v.f * v.E * (1 / (v.D - RF) - 1 / v.D), width: this.c.front.x / 1.5 };
       gl.uniform4f(u.uSpot, s.x, s.bottom, s.width, Math.max(l.spot.x, foc * 0.7)); gl.uniform4f(u.uWords, v.cx, this.c.bottom.x + 54 * U, 420 * U, 92 * U);
-      gl.uniform1f(u.uSeen, near(this.turned || 0)); gl.uniform1f(u.uSmear, Math.min(3, Math.abs(this.vel) * 3)); gl.uniform1f(u.uSoft, Math.log2(Math.max(8, this.high.x / 1.5 / TAU * this.strips * 0.2))); gl.uniform1f(u.uShow, show); gl.uniform1f(u.uFloor, this.small ? 0 : 1);
+      gl.uniform1f(u.uSeen, near(this.turned || 0)); gl.uniform1f(u.uSmear, Math.min(3, Math.abs(this.vel) * 3)); gl.uniform1f(u.uSoft, Math.log2(Math.max(8, this.high.x / 1.5 / TAU * this.strips * 0.2 / this.zoom))); gl.uniform1f(u.uShow, show); gl.uniform1f(u.uFloor, this.small ? 0 : 1); gl.uniform1f(u.uPart, 1 / this.zoom);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (low) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.hallFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
@@ -829,20 +830,20 @@ void main() {
         const f = k.a, front = Math.cos(f) * 0.5 + 0.5, up = k.up, out = up > 0.5 && this.solo ? mix(show, 1, up) : show;
         k.day = out ** 1.5 * mix(mix(0.6, 0.93, front ** 0.7), 1, up) * mix(k.glow.x, 1, up * (this.marked ? 0 : 1));
         k.warm = out ** 1.5 * mix(warm, Math.max(warm, l.spot.x), up) * mix(0.6 + 0.32 * front, 1.08, up) * mix(1, up > 0.5 ? 1 : 0.025 + up, foc) * k.glow.x;
-        k.vis = k.key && !this.hidden?.has(k.it.id) ? Math.min(1, out * 5) : 0;
+        k.vis = k.key && !k.out && !this.hidden?.has(k.it.id) ? Math.min(1, out * 5) : 0;
       }
       if (!this.small && fast < 1) for (const k of list) if (k.vis) { // отражения
-        const part = 0.62, z = clamp(k.sink.x, 0, 1);
+        const part = 0.62, z = k.low;
         this.put(1, k.x, 0, k.zz, k.ux, 0, k.uz, 0, -k.vy * part, 0, 1, 1, this.cells.get(k.key), z, part * (1 - z), 0, k.day, k.warm, k.vis * (1 - fast), 0.2);
       }
-      for (const k of list) if (k.vis) { const e = 0.03 + 0.02 * k.up, sn = Math.sin(k.a), cs = Math.cos(k.a); this.put(2, k.x - sn * e, 0, k.zz - cs * e, k.ux * 1.12, 0, k.uz * 1.12, sn * e * 2, 0, cs * e * 2, 1, 1, 0, 0, 0, 0, (0.55 + 0.2 * k.up) * k.vis * (1 - clamp(k.sink.x, 0, 1))); }
+      for (const k of list) if (k.vis) { const e = 0.03 + 0.02 * k.up, sn = Math.sin(k.a), cs = Math.cos(k.a); this.put(2, k.x - sn * e, 0, k.zz - cs * e, k.ux * 1.12, 0, k.uz * 1.12, sn * e * 2, 0, cs * e * 2, 1, 1, 0, 0, 0, 0, (0.55 + 0.2 * k.up) * k.vis * (1 - k.low)); }
 
       // шкала долей на борту и метка
       const TH = this.c.th.x, y0 = -TH * 0.66, y1 = -TH * 0.36, arc = clamp(show * 1.2 - 0.2, 0, 1), gapA = Math.min(3 * U * (v.D - RB) / v.f / RB, 0.02), steady = 0.5 + 0.5 * quick;
       const litW = Math.min((cur ? cur.span / 2 : 0.1) * RB * v.f / (v.D - RB), 150 * U);
       if (cur && show > 0.01) this.glow(v.cx, v.rim - 12 * U, litW + 46 * U, 34 * U, (0.10 + 0.10 * lamp) * quick * arc, 2.2);
       for (const k of list) {
-        const g = Math.min(gapA, k.span * 0.25), len = k.span - g; if (len <= 0 || Math.cos(Math.max(0, Math.abs(k.th) - k.span / 2)) * v.D < RB) continue; // эта сторона борта не видна
+        const g = Math.min(gapA, k.span * 0.25), len = k.span - g; if (k.out || len <= 0 || Math.cos(Math.max(0, Math.abs(k.th) - k.span / 2)) * v.D < RB) continue; // эта сторона борта не видна
         const n = Math.ceil(len / 0.035), bright = (0.10 * Math.max(day * l.dim.x, 0.35) + 0.07 * lamp) * (this.marked ? (this.marked.has(k.it.id) ? 5 : 0.7) : 1) * (1 - 0.5 * foc);
         for (let i = 0, a = k.th - len / 2, x0 = Math.sin(a) * RB, z0 = Math.cos(a) * RB, x1, z1; i < n; i++, x0 = x1, z0 = z1) {
           const m = a + len / n / 2; a += len / n; x1 = Math.sin(a) * RB; z1 = Math.cos(a) * RB; if ((z0 + z1) / 2 * v.D < RB * RB) continue;
@@ -857,14 +858,14 @@ void main() {
       const band = (from, to) => {
         const d = Math.PI / 32; if (fast > 0) for (let j = from; j < to; j++) for (let side = -1; side < 2; side += 2) {
           const a0 = side < 0 ? j * d - Math.PI : Math.PI - (j + 1) * d, a1 = a0 + d, x0 = Math.sin(a0), z0 = Math.cos(a0), x1 = Math.sin(a1), z1 = Math.cos(a1), front = (z0 + z1) / 4 + 0.5;
-          this.put(4, (x0 + x1) / 2, 0, (z0 + z1) / 2, (x1 - x0) / 2, 0, (z1 - z0) / 2, 0, this.high.x, 0, 1, 1, a0 / TAU - near(this.turned), 1 / 64, 0, 0, mix(0.6, 0.93, front), warm * (0.6 + 0.32 * front), smooth(0, 0.5, fast) * show);
+          this.put(4, (x0 + x1) / 2, 0, (z0 + z1) / 2, (x1 - x0) / 2, 0, (z1 - z0) / 2, 0, this.high.x, 0, 1, 1, a0 / TAU / this.zoom - near(this.turned), 1 / 64 / this.zoom, 0, 0, mix(0.6, 0.93, front), warm * (0.6 + 0.32 * front), smooth(0, 0.5, fast) * show);
         }
       };
       const at = this.point(0, LH * 0.6, 0), k0 = v.f / v.D, halo = () => { this.glow(at.x, at.y, k0 * 0.95, k0 * 0.62, 0.15 * lamp * lamp * (1 - 0.5 * foc) * show, 3); this.glow(at.x, at.y, k0 * LR * 2.1, k0 * LR * 1.3, 0.30 * lamp ** 3 * show, 2.2, 0.4); };
       let lit = false; band(0, 16);
       for (const k of list) {
         if (!lit && k.far < v.D) { halo(); band(16, 32); lit = true; }
-        const z = clamp(k.sink.x, 0, 1); if (!k.vis || z > 0.995 || fast >= 1) continue;
+        const z = k.low; if (!k.vis || z > 0.995 || fast >= 1) continue;
         const seen = k.vis * (1 - smooth(0.5, 1, fast)), old = k.swap.x < 1 ? this.cells.get(k.old) : null;
         if (old != null) this.put(0, k.x, k.y, k.zz, k.ux, 0, k.uz, 0, k.vy, 0, k.w, k.h, old, z, 0, 0, k.day, k.warm, seen, 0);
         this.put(0, k.x, k.y, k.zz, k.ux, 0, k.uz, 0, k.vy, 0, k.w, k.h, this.cells.get(k.key), z, k.it.id === this.curId && k.key === this.bigOf ? this.sharp.x * smooth(0.6, 1, k.up) : 0, this.finish(k.it), k.day * (1 + this.pulse.x * 0.1), k.warm, old != null ? seen * clamp(k.swap.x, 0, 1) : seen, 1 - 0.7 * k.up);

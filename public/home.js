@@ -87,7 +87,7 @@ function scene() {
     aim = from + (3 + (to - from) % 1) * (q < 0.3 ? q * q / 0.3 : 1 - (1 - q) ** 2 / 0.7); // разгон и торможение — параболы, на стыке скорость общая
     if (free) x = wheel.seen + Math.round(aim - wheel.seen);
     dock = setTimeout(() => { aim = null; if (q < 1) wheel.hold(null); else wheel.turnTo(winner); }, 200); // остановились — кольцо встаёт на ближайший фильм
-  } else if (aim != null) { aim = null; wheel.turnTo(u > 3 ? winner : late.at(-1)); }
+  } else if (aim != null || (u >= 3.6 && wheel.pick !== winner)) { aim = null; wheel.turnTo(u > 3 ? winner : late.at(-1)); } // и если сюда попали прыжком, минуя прокрут
   wheel.z = smooth(0.55, 1, q); // наезд на последних фильмах
   const mode = y > endSec.offsetTop - H * 0.6 ? 'rest' : low ? 'dim' : q >= 1 ? 'winner' : q > 0.82 ? 'focus' : u > 1.15 ? 'spin' : 'rest';
   if (mode !== lit) wheel.light(lit = mode);

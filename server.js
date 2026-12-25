@@ -183,7 +183,7 @@ function publicState(r) {
   return {
     id: r.id, name: r.name, createdAt: r.createdAt, owner: ownerKey(r),
     films: r.films, history: r.history, eliminated: r.eliminated,
-    angle: r.angle, hasWebhook: Boolean(r.webhook), spin: r.spin, series: runtime(r).series,
+    angle: r.angle, front: frontOf(r), hasWebhook: Boolean(r.webhook), spin: r.spin, series: runtime(r).series,
     premiere: r.premiere || null, filmYear: filmYear(r),
     filters: r.filters || cleanFilters({}),
     rules: { votes: VOTES_PER_PERSON, points: VOTE_POINTS, cap: VOTE_CAP },
@@ -567,6 +567,7 @@ function finishSpin(r, sid) {
   const rt = runtime(r);
   rt.finish = null;
   r.angle = endAngle(s);
+  r.front = s.filmId;
   r.spin = null;
   const film = r.films.find(f => f.id === s.filmId);
 
@@ -607,6 +608,15 @@ function finishSpin(r, sid) {
     }
   }
   pushState(r);
+}
+
+// фильм под меткой на стоянке, один на всех: тот, на котором встали, а если он выбыл, выпал или удалён — следующий за ним по кругу.
+// Угол для этого не годится: от чужого голоса доли меняются, и на тот же угол приходится уже другой фильм
+function frontOf(r) {
+  const at = r.films.findIndex(f => f.id === r.front); if (at < 0) return null;
+  const on = new Set(activeFilms(r).map(f => f.id));
+  for (let i = 0; i < r.films.length; i++) { const f = r.films[(at + i) % r.films.length]; if (on.has(f.id)) return f.id; }
+  return null;
 }
 
 // перемешивание для «Угадай мелодию»
@@ -2472,6 +2482,7 @@ async function api(req, res, url) {
     }
     if (m === 'DELETE') {
       if (!isOwner(r, me, b) && personOf(f) !== personKey(me, b)) return json(res, 403, { error: 'Удалять чужие фильмы может только создатель комнаты' });
+      if (r.front === f.id) r.front = r.films[(r.films.indexOf(f) + 1) % r.films.length].id;
       r.films = r.films.filter(x => x !== f);
       r.eliminated = r.eliminated.filter(x => x !== f.id);
       if (r.plan?.winner === f.id) r.plan = null;

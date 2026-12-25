@@ -335,6 +335,7 @@ function syncWheel() {
   if (filmOn) return;
   const on = activeFilms(), list = winHold ? state.films.filter(f => f.id === winHold || on.includes(f)) : on; // победитель стоит на кольце, пока сцена его не заберёт (scene.js)
   const W = viewWeights(list);
+  wheel.front?.(winHold || state.front); // на стоянке под меткой у всех один фильм
   wheel.setItems(list.map(f => wheelItem(f, W.get(f.id))));
 }
 
