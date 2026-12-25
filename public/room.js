@@ -747,7 +747,7 @@ function start() {
   // объёмная сцена на весь экран, если браузер тянет WebGL2, иначе плоское колесо на квадратном холсте (room.css html.flat)
   const flat = typeof Lantern === 'undefined' || !Lantern.ok();
   document.documentElement.classList.toggle('flat', flat);
-  if (flat || Lantern.kind() === 'cpu') setTimeout(suggestGpu, 3000);
+  if (flat) setTimeout(suggestGpu, 3000);
   wheel = new (flat ? Wheel : Lantern)($('#wheel'), { onTick: tick, onSlow: suggestLite, onCurrent: showCurrent, onPick: pickFilm });
   // снег ложится на «Крутить», пока она на экране
   season = Season($('#snow'), wheel, { seat: () => (document.body.classList.contains('cine') || $('#spinRow').hidden ? null : $('#spinBtn')) });

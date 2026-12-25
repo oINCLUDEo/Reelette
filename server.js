@@ -810,7 +810,10 @@ function yearFacts(r, { st, wins, rated, given, byAuthor, out, card }) {
 }
 // год, фильм о котором можно смотреть: с 20 декабря и весь январь (в январе — о прошлом), если выбрали хотя бы три фильма.
 // SEASON=1 в окружении — в любой день, для проверки
+// «Фильм года» пока спрятан от всех (решение владельца): кнопки нет, показ не запустить. Открыть — true; SEASON=1 — посмотреть у себя
+const FILM_OPEN = false;
 function filmYear(r) {
+  if (!FILM_OPEN && process.env.SEASON !== '1') return '';
   const [y, m, d] = new Date(Date.now() + MSK).toISOString().slice(0, 10).split('-').map(Number), year = String(m === 1 ? y - 1 : y);
   return (m === 1 || (m === 12 && d >= 20) || process.env.SEASON === '1') && r.history.filter(h => monthOf(h.at).startsWith(year)).length >= 3 ? year : '';
 }

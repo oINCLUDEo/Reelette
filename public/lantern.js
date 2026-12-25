@@ -288,12 +288,9 @@ void main() {
       }
       return able;
     }
-    // объёмная сцена или плоское колесо. Без видеокарты сцена рисуется проще (soft); не вытянул и её — в следующий раз будет плоское
-    static ok() {
-      const k = this.kind(); if (k !== 'cpu') return Boolean(k);
-      let slow; try { slow = localStorage.getItem('kk_softSlow'); } catch {}
-      return !slow && (navigator.hardwareConcurrency || 4) >= 4 && Math.min(innerWidth, innerHeight) > 600;
-    }
+    // объёмная сцена — только с видеокартой. Без неё сцена, даже облегчённая (soft), забирает весь процессор:
+    // звук вкладки рвётся в шум, а плеер YouTube не запускается
+    static ok() { return this.kind() === 'gpu'; }
 
     constructor(cv, opt = {}) {
       // до super(): Wheel попросит у холста '2d', а холст отдаёт только тот контекст, что взяли первым
