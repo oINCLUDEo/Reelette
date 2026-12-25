@@ -94,7 +94,7 @@ const Season = (cv, ref, { seat } = {}) => {
     c.fill();
   }
   const sync = () => {
-    const go = active && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches && !document.documentElement.classList.contains('fx-lite');
+    const go = active && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches && !document.documentElement.classList.contains('fx-lite') && (typeof Lantern === 'undefined' || Lantern.kind() === 'gpu');
     if (go && !raf) { size(); last = performance.now(); raf = requestAnimationFrame(frame); }
     if (!go && raf) { cancelAnimationFrame(raf); raf = 0; c.clearRect(0, 0, W, H); }
   };

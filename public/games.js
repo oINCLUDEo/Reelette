@@ -926,11 +926,11 @@ function name(text, out = false) {
   h.textContent = text;
   if (!reduceMotion) h.animate([{ opacity: 0.3 }, { opacity: 1 }], 160);
 }
-// быстрый ход: названия не мелькают; меньше трёх в секунду — успевают прочитать
+// на быстром ходу название просто меняется вслед за меткой, меньше трёх в секунду — уже с проявлением
 function showCurrent(it) {
   if (!stage || stage.end || !it) return;
   const run = ring.anim;
-  if (run && (performance.now() < run.start + run.dur * 0.2 || ring.speed * ring.items.length >= 3)) return setFast(true);
+  if (run && (performance.now() < run.start + run.dur * 0.2 || ring.speed * ring.items.length >= 3)) { setFast(true); if (!stage.out && performance.now() - (ring.saidAt || 0) > 55) { ring.saidAt = performance.now(); setText($('#cur'), it.title); } return; } // название идёт вслед за меткой
   setFast(false);
   if (!stage.out) name(it.title);
 }

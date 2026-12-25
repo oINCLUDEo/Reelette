@@ -105,7 +105,7 @@ for (const r of Object.values(rooms)) {
   r.spin = null; r.plan = null; r.quiz = null; r.gameSpin = null; r.gameSeries = null; r.premiere = null;
   delete r.duel; // дуэль убрана из сайта
   if (!PARTY) r.karaoke = false;
-  if (r.music?.quiz) r.music = null;
+  if (r.music?.quiz || r.music?.auto === 'start') r.music = null;
   for (const h of r.history || []) { h.hid ||= crypto.randomBytes(4).toString('hex'); h.ratings ||= {}; }
   // статусов у игр больше нет: пройденные и заброшенные убраны из предложений, остальные — обычные
   for (const g of r.games || []) {
@@ -187,7 +187,7 @@ function publicState(r) {
     premiere: r.premiere || null, filmYear: filmYear(r),
     filters: r.filters || cleanFilters({}),
     rules: { votes: VOTES_PER_PERSON, points: VOTE_POINTS, cap: VOTE_CAP },
-    fair: r.fair !== false, modifiers: r.mods || {},
+    fair: r.fair !== false, modifiers: r.mods || {}, startTrack: startTrack(r) || null,
     provider: PROVIDERS.includes(r.provider) ? r.provider : (PROVIDERS.includes(PROVIDER) ? PROVIDER : 'none'), providers: PROVIDERS,
     // во время раунда «Угадай мелодию» название трека не отдаём
     music: r.music?.quiz && r.quiz?.state === 'playing' ? { ...r.music, title: 'Угадай мелодию', author: '' } : r.music || null,
@@ -550,6 +550,7 @@ function startSpin(r, { mode, duration, auto, by, delay }) {
     turns: pace ? pace.turns : duration ? Math.max(2, Math.round(duration * 0.9)) : 0,
     stage: pace?.stage || null, left: list.length, chapter,
   };
+  if (duration > 2 && (mode === 'normal' || !r.eliminated.length)) playStart(r, by);
   rt.series = r.spin.auto;
   monthStats(r).spins++;
   broadcast(r.id, { type: 'spin', spin: r.spin, now: Date.now() });
@@ -574,6 +575,7 @@ function finishSpin(r, sid) {
     recordWin(r, film, 'normal');
     broadcast(r.id, { type: 'result', mode: 'normal', film });
     settleBets(r, film?.id);
+    endStart(r);
     playWinTrack(r, film);
   } else {
     r.eliminated.push(s.filmId);
@@ -594,8 +596,10 @@ function finishSpin(r, sid) {
       r.plan = null;
       rt.series = false;
       broadcast(r.id, { type: 'result', mode: 'final', film: left[0] });
+      endStart(r);
       playWinTrack(r, left[0], 1700);
-    } else if (rt.series) {
+    } else if (!rt.series) endStart(r);
+    else {
       rt.next = setTimeout(() => {
         rt.next = null;
         if (rooms[r.id] && !r.spin && rt.series) startSpin(r, { mode: 'elimination', auto: true, by: s.by });
@@ -967,16 +971,28 @@ function playWinTrack(r, film, delay = 0) {
   if (!t?.vid) return;
   setTimeout(() => {
     if (!rooms[r.id] || r.karaoke || r.quiz) return;
-    playTrack(r, { vid: t.vid, title: t.title, author: t.author || '', by: film.addedBy || 'победитель', win: true });
+    playTrack(r, { vid: t.vid, title: t.title, author: t.author || '', by: film.addedBy || 'победитель', win: true, auto: 'win' });
     pushState(r);
   }, delay);
 }
+// Музыка старта: включается у всех, когда колесо трогается (на выбывании — один раз на серию), и смолкает, когда фильм выбран.
+// Свой трек комнаты — r.startTrack, null — выключено. Если в комнате уже играет музыка, её не перебиваем
+const START_TRACK = { vid: 'dhhTNEJbEQ4', title: 'Голосование битый час', author: 'noidedmf' };
+const startTrack = r => (r.startTrack === undefined ? START_TRACK : r.startTrack);
+function playStart(r, by) {
+  const t = startTrack(r);
+  if (!t || (r.music && !r.music.auto)) return;
+  playTrack(r, { ...t, by: str(by, 32) || 'Reelette', auto: 'start' });
+  r.music.startedAt += 1500; // плееру нужно время загрузиться: вступление не должно пропасть
+}
+function endStart(r) { if (r.music?.auto === 'start') { r.music = null; clearTimeout(runtime(r).musicT); } }
 function playTrack(r, track) {
   r.music = {
     vid: track.vid, title: track.title, author: track.author, by: track.by,
     singer: track.singer || '', singerPid: track.singerPid || '',
-    startedAt: Date.now(), pausedAt: null, duration: track.duration || 0,
+    startedAt: Date.now(), pausedAt: null, duration: track.duration || 0, auto: track.auto || '', // auto — включил не человек: win, start
   };
+  if (track.auto === 'start') return scheduleMusic(r); // в итоги и в «Наши хиты» не идёт: играет каждый вечер
   // в караоке каждая спетая песня — выступление, его можно оценить
   if (r.karaoke && track.singer) {
     r.perfs ||= [];
@@ -1200,7 +1216,7 @@ function advanceMusic(r) {
   if (r.queue.length) playTrack(r, r.queue.shift());
   else {
     const mu = r.music;
-    r.lastTrack = { vid: mu.vid, title: mu.title, author: mu.author, by: mu.by, singer: mu.singer, singerPid: mu.singerPid, duration: mu.duration || 0 };
+    if (mu.auto !== 'start') r.lastTrack = { vid: mu.vid, title: mu.title, author: mu.author, by: mu.by, singer: mu.singer, singerPid: mu.singerPid, duration: mu.duration || 0 };
     r.music = null;
     clearTimeout(runtime(r).musicT);
   }
@@ -1912,6 +1928,14 @@ async function api(req, res, url) {
       r.provider = src;
     }
     if (b.name !== undefined) r.name = str(b.name, 60) || r.name;
+    // музыка старта: true — своя или обычная, false — выключить, ссылка — другой трек
+    if (b.startTrack !== undefined) {
+      if (typeof b.startTrack === 'string') {
+        const t = await fetchTrack(b.startTrack);
+        if (t.error) return json(res, 400, { error: t.error });
+        r.startTrack = t;
+      } else if (b.startTrack) delete r.startTrack; else { r.startTrack = null; endStart(r); }
+    }
     if (b.webhook !== undefined) {
       const w = str(b.webhook, 300);
       if (w && !/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//.test(w)) return json(res, 400, { error: 'Это не похоже на вебхук Discord' });
@@ -1945,6 +1969,7 @@ async function api(req, res, url) {
       if (!r.eliminated.length) unlockBets(r);
       broadcast(r.id, { type: 'cancel', by: who });
     }
+    if (!r.spin) endStart(r);
     pushState(r); return json(res, 200, { ok: true });
   }
 
@@ -2123,7 +2148,7 @@ async function api(req, res, url) {
       // кто поёт (для караоке): по умолчанию тот, кто добавил
       const singer = str(b.singer, 32);
       const track = { ...t, by: who, singer: singer || who, singerPid: !singer || singer === who ? personKey(me, b) : '' };
-      if (!r.music || b.now) playTrack(r, track);
+      if (!r.music || r.music.auto === 'start' || b.now) playTrack(r, track); // музыка старта уступает любому треку
       else {
         if (r.queue.length >= 50) return json(res, 400, { error: 'В очереди уже 50 треков' });
         r.queue.push({ ...track, qid: id(6) });
@@ -2585,6 +2610,7 @@ async function api(req, res, url) {
     r.eliminated = []; r.plan = null; unlockBets(r);
     const rt = runtime(r);
     rt.series = false; clearTimeout(rt.next); rt.next = null;
+    if (!r.spin) endStart(r);
     pushState(r); return json(res, 200, { ok: true });
   }
 

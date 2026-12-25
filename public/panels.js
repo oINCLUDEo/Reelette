@@ -23,7 +23,7 @@ function setPop(menu, open, by = menu._by || $(`[data-pop="${menu.id}"]`)) {
   menu._grow?.(open);
   void menu.offsetWidth; // вырез по кнопке должен стать началом перехода
   menu.classList.toggle('open', open);
-  menu.closest('.tr')?.classList.toggle('busy', open); menu.parentNode.classList.toggle('own', open);
+  menu.closest('.tr')?.classList.toggle('busy', open); menu.parentNode.classList.toggle('grown', open);
   $$(`[data-pop="${menu.id}"]`).forEach(b => b.setAttribute('aria-expanded', String(open)));
   for (const c of menu.children) {
     c._fade?.cancel();
@@ -148,7 +148,7 @@ $('#newsBtn').addEventListener('click', async () => {
 
 // ---- лёгкий режим: сам сайт его не включает, а один раз предлагает, если колесо заметило, что устройство не тянет (решение владельца) ----
 function suggestLite() {
-  if (settings.lite || fxForce || ls.get('liteHinted', false)) return;
+  if (settings.lite || fxForce || ls.get('liteHinted', false) || $('.lite-hint')) return;
   ls.set('liteHinted', true); // один раз на браузер: дальше — в настройках
   const el = mkEl('<div class="toast lite-hint">Колесо подтормаживает?<button class="bt bt-main">Лёгкий режим</button></div>');
   const close = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 200); };
@@ -158,8 +158,29 @@ function suggestLite() {
 }
 function setLite(on) { settings.lite = on; ls.set('lite', on); $('#liteOn').checked = on; applyLite(); }
 
+// браузер рисует без видеокарты: один раз говорим, как включить. Сам сайт включить не может, и ссылки на настройки браузер не открывает,
+// поэтому кнопка кладёт адрес настроек в буфер обмена
+const gpuPage = () => { const u = navigator.userAgent; return /Firefox\//.test(u) ? 'about:preferences#general' : `${/YaBrowser\//.test(u) ? 'browser' : /Edg\//.test(u) ? 'edge' : /OPR\//.test(u) ? 'opera' : 'chrome'}://settings/system`; };
+function suggestGpu() {
+  if (phone() || ls.get('gpuHinted', false)) return;
+  ls.set('gpuHinted', true);
+  const el = mkEl('<div class="toast lite-hint">Браузер работает без видеокарты, колесо упрощено<button class="bt bt-main">Как включить</button></div>');
+  const close = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 200); };
+  el.lastElementChild.addEventListener('click', () => { close(); gpuHelp(); });
+  $('#toasts').append(el);
+  setTimeout(close, 20000);
+}
+
+function gpuHelp() {
+  messageModal(`<h2>Включите видеокарту в браузере</h2><p>Скопируйте адрес, вставьте его в адресную строку, включите «Использовать аппаратное ускорение» и перезапустите браузер.</p><div class="gpu-row"><button class="bt bt-main" data-copy-gpu>Скопировать адрес</button><button class="bt" data-close>Закрыть</button></div>`);
+  const m = document.body.lastElementChild, b = m.querySelector('[data-copy-gpu]');
+  m.removeAttribute('data-fixed'); // это окно можно просто закрыть
+  b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(gpuPage()); setText(b, 'Скопировано'); } catch { prompt('Адрес настроек', gpuPage()); } });
+}
+
 // ---- отрисовка на каждое обновление комнаты ----
 function renderPanels(v) {
+  if (document.activeElement !== $('#startUrl')) renderStart();
   renderHead(v);
   renderVotes();
   renderCoins();
@@ -680,6 +701,18 @@ $('#setNick').addEventListener('change', e => {
   setHTML($('#meFace'), avaHtml(myPid(), name, prof(myPid()), '', 'ava'));
   saved(e.target);
 });
+// музыка на старте прокрута: выключатель, под ним поле для ссылки на другой трек
+function renderStart() {
+  const t = state?.startTrack;
+  $('#startOn').checked = Boolean(t); $('#startBody').classList.toggle('on', Boolean(t));
+  $('#startUrl').placeholder = t ? t.title : '';
+}
+async function setStart(startTrack) {
+  try { await patchRoom({ startTrack }); } catch (err) { toast(err.message, true); }
+  $('#startUrl').value = '';
+}
+$('#startOn').addEventListener('change', e => setStart(e.target.checked));
+$('#startUrl').addEventListener('change', async e => { const el = e.target, url = el.value.trim(); if (url) { await setStart(url); saved(el); } });
 $('#setHook').addEventListener('change', async e => {
   const webhook = e.target.value.trim();
   if (!webhook) return;

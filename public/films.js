@@ -50,8 +50,8 @@ function rest(el) { sliding.delete(el); el.style.transform = el.style.zIndex = '
 // от ушедших на миг остаётся тень. Прерванное движение продолжается с того же места. look() — подвинуть прокрутку до замера.
 // Раскрыли или свернули человека: его строки едут вместе с шапкой, а видно их ровно до следующей шапки (curtain)
 function relayout(list, change, look) {
-  const all = () => list.querySelectorAll('.r, .pic, .fc, .g-body'), first = new Map();
-  if (!reduceMotion) for (const e of all()) { const r = e.getBoundingClientRect(); if (r.width) first.set(e, r); }
+  const all = () => list.querySelectorAll('.r, .pic, .fc, .g-body'), first = new Map(), home = new Map(); // home: в чём лежал постер
+  if (!reduceMotion) for (const e of all()) { const r = e.getBoundingClientRect(); if (r.width) { first.set(e, r); if (e.matches('.pic')) home.set(e, e.parentElement); } }
   change();
   for (const e of sliding) { e.getAnimations().forEach(a => a.cancel()); rest(e); }
   look?.();
@@ -69,9 +69,7 @@ function relayout(list, change, look) {
       const dy = shift.get(head), h = b.bottom - last.get(head).bottom;
       shift.set(e, dy);
       e._ghost?.remove();
-      // названия проявляются следом за постерами, которые летят над ними из стопки
-      const text = [head.querySelector('.own'), ...[...e.children].slice(0, 5).flatMap(x => [x.children[1], x.children[2]])];
-      run.push(() => { slide(e, { x: 0, y: dy }, {}, { y: speed(head) }); curtain(e, e, h, 0, gap(head)); text.forEach(x => x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 40, fill: 'backwards' })); });
+      run.push(() => { slide(e, { x: 0, y: dy }, {}, { y: speed(head) }); curtain(e, e, h, 0, gap(head)); soft(head.querySelector('.own'), 60); });
     } else if (e.matches('.r')) {
       if (!a && shift.has(row)) shift.set(e, shift.get(row)); // едет вместе с раскрытым списком
       else if (!a) { if (seen(b)) { const k = n++, y = lead; run.push(() => { appear(e, k); if (y) slide(e, { x: 0, y }); }); } } else {
@@ -82,7 +80,9 @@ function relayout(list, change, look) {
         way.set(e, [b.top + y, b.top + to]);
         if (Math.abs(d) > 0.5 && (was || seen(b))) run.push(() => slide(e, { x: 0, y }, { y: to }));
       }
-    } else if (e.matches('.fc')) { if (!a) run.push(() => appear(e, 1)); } else if (a && (seen(a) || seen(b))) {
+    } else if (e.matches('.fc')) { if (!a) run.push(() => appear(e, 1)); } else if (home.has(e) && home.get(e) !== e.parentElement) { // между стопкой у имени и строкой постер не летает: стопка гаснет или проявляется на месте
+      if (e.parentElement.matches('.stack')) run.push(() => soft(e, 60));
+    } else if (a && (seen(a) || seen(b))) {
       const d = between(a, b);
       d.y -= shift.get(row) || 0;
       if (Math.abs(d.x) > 0.5 || Math.abs(d.y) > 0.5 || Math.abs(d.sx - 1) > 0.01) run.push(() => slide(e, d));
@@ -97,6 +97,8 @@ function relayout(list, change, look) {
     const c = e.cloneNode(!e.matches('.g-body')), r = first.get(e);
     Object.assign(c.style, { position: 'absolute', left: `${r.left - box.left}px`, top: `${r.top - box.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: 0, transform: 'none' });
     c.classList.toggle('off', Boolean(e.closest('.off'))); // неучаствующий остаётся серым и в тени
+    const po = e.matches('.r') && !e.matches('.group-head') && c.firstElementChild, pic = po && !po.firstElementChild && picEls.get(e.dataset.id);
+    if (pic) po.append(pic.cloneNode(true)); // постер уже ушёл в стопку, а строка уезжает с ним
     return c;
   };
   for (const [e, r] of first) {
@@ -123,6 +125,7 @@ function curtain(el, key, h, was, way) {
   const T = SLIDE.response * 1500, frames = Array.from({ length: 39 }, (_, i) => ({ clipPath: `inset(-80px -20px ${(h - v.at(now + i / 38 * T)).toFixed(1)}px)` }));
   el.animate(frames, { duration: T, fill: 'backwards' }).onfinish = () => { if (!el.getAnimations().length) rest(el); };
 }
+const soft = (e, delay = 0) => e?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay, fill: 'backwards' });
 function appear(e, i) {
   e.animate([{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }], { duration: 260, delay: Math.min(i, 10) * 18, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'backwards' });
 }

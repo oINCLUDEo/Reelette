@@ -102,7 +102,7 @@ function beep(go) {
 let musicLive = false;
 function musicOn() {
   musicLive = true;
-  if (settings.music) Sfx.spinStart(() => wheel.speed || 0);
+  if (settings.music && state?.music?.auto !== 'start') Sfx.spinStart(() => wheel.speed || 0);
 }
 function musicOff() {
   if (!musicLive) return;
@@ -511,7 +511,7 @@ function loadYT(cb) {
   loadYT.queue.push(cb);
 }
 function ytExpected(m) {
-  const pos = m.pausedAt != null ? m.pausedAt : (Date.now() + serverOffset - m.startedAt) / 1000;
+  const pos = m.pausedAt != null ? m.pausedAt : Math.max(0, (Date.now() + serverOffset - m.startedAt) / 1000);
   const d = m.duration || (ytReady ? yt.getDuration() : 0);
   if (d <= 1) return pos;
   // трек не повторяется: после конца сервер включит следующий или выключит музыку
@@ -529,7 +529,7 @@ function ytVolume() {
   const v = Number($('#ytVol').value);
   yt.setVolume(Math.round(filmOn ? v * 0.25 : v)); // «Фильм года» идёт под свой звук, музыка комнаты — тихим фоном
 }
-let ytHostCur = '#ytHost';
+let ytHostCur = '#ytHost', ytAuto = false; // ytAuto — играет музыка старта
 function dropYt() {
   if (!yt) return;
   yt.destroy(); yt = null; ytReady = false; ytVid = null;
@@ -540,7 +540,16 @@ function syncMusic() {
   const hostSel = state?.quiz ? '#qHost' : state?.karaoke ? '#kHost' : '#ytHost';
   if (ytHostCur !== hostSel) dropYt();
   renderMusic(m, hostSel === '#ytHost');
-  if (!m) { dropYt(); ytWaitAt = ytBufAt = 0; return; }
+  if (!m) {
+    ytWaitAt = ytBufAt = 0;
+    if (!ytAuto || !ytReady) return dropYt();
+    // музыка старта смолкает за секунду, а не обрывается
+    ytAuto = false;
+    const p = yt, v = p.getVolume();
+    for (let i = 1; i <= 10; i++) setTimeout(() => { if (yt !== p || state?.music) return; if (i < 10) p.setVolume(v * (1 - i / 10)); else dropYt(); }, i * 100);
+    return;
+  }
+  ytAuto = m.auto === 'start';
   // плеер YouTube так и не загрузился (у части людей YouTube без VPN не открывается): показываем «Слушать»,
   // нажатие пробует загрузить ещё раз; иначе карточка пишет «играет», а звука нет и непонятно почему
   if (!ytReady) {
@@ -624,6 +633,7 @@ function syncMusic() {
   });
 }
 setInterval(() => { if (state?.music) syncMusic(); }, 4000);
+setTimeout(() => { if (state?.startTrack && !yt) loadYT(() => {}); }, 5000);
 // «Слушать»: клик разрешает звук — снимаем беззвучный режим и запускаем; если плеера нет — синхронизация загрузит его заново
 $$(UNMUTE).forEach(el => el.addEventListener('click', () => { Sfx.unlock(); if (ytReady) { yt.unMute(); yt.playVideo(); ytVolume(); } ytBufAt = 0; setTimeout(syncMusic, 600); }));
 // любой клик по странице тоже разрешает звук: если трек играл без звука или ждал разрешения — включаем сразу, без кнопки
@@ -736,6 +746,7 @@ function start() {
   // объёмная сцена на весь экран, если браузер тянет WebGL2, иначе плоское колесо на квадратном холсте (room.css html.flat)
   const flat = typeof Lantern === 'undefined' || !Lantern.ok();
   document.documentElement.classList.toggle('flat', flat);
+  if (flat || Lantern.kind() === 'cpu') setTimeout(suggestGpu, 3000);
   wheel = new (flat ? Wheel : Lantern)($('#wheel'), { onTick: tick, onSlow: suggestLite, onCurrent: showCurrent, onPick: pickFilm });
   // снег ложится на «Крутить», пока она на экране
   season = Season($('#snow'), wheel, { seat: () => (document.body.classList.contains('cine') || $('#spinRow').hidden ? null : $('#spinBtn')) });

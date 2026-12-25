@@ -2,7 +2,7 @@
 // Главная: создать комнату, вернуться в свою, войти через Discord. Кольцо (lantern.js) одно на всю страницу, прокрутка ведёт камеру, фильмы и свет
 const root = document.documentElement, form = $('#createForm'), field = $('#roomName'), recent = $('#recent'), chip = $('#chip');
 const heroSec = $('#hero'), act = $('#act'), more = $('#more'), endSec = $('#end');
-const flat = !Lantern.ok(), still = flat || reduceMotion, slim = () => innerWidth < 768;
+const flat = !Lantern.ok(), still = flat || reduceMotion || Lantern.kind() === 'cpu', slim = () => innerWidth < 768;
 const beside = () => innerHeight < 480 && innerWidth > innerHeight; // телефон боком: слова слева, кольцо справа (home.css)
 root.classList.toggle('still', still);
 const wheel = new (flat ? Wheel : Lantern)($('#ring'), {});

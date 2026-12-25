@@ -67,7 +67,7 @@ function placeScene() {
     // та же пружина, что у камеры в lantern.js (0,6 с): слово под постером не отстаёт от постера
     const dx = (side - sideNow) / 2; sideNow = side;
     B.style.setProperty('--side', `${side}px`);
-    if (!drama) for (const s of ['.under', '#capsule']) Motion.to($(s), { x: 0 }, { from: { x: dx }, response: 0.6 });
+    if (!drama) for (const s of ['.under', '#capsule', ...(wheel.rect ? [] : ['#wheelBox'])]) Motion.to($(s), { x: 0 }, { from: { x: dx }, response: 0.6 });
   }
   const line = Math.min(64, Math.max(44, W * 0.023)) * 1.1; // строка названия (--t44)
   // снизу вверх: поле, «Крутить», отступ, строка об авторе, название, просвет до метки
@@ -87,19 +87,26 @@ function pickFilm(it, front) {
 }
 
 // ---------- название под меткой ----------
-// Быстрый ход — тихая подпись, названия не мелькают; последние фильмы и рука — перекатка в ту же сторону, куда идёт кольцо
-let fast = false;
+// На прокруте название идёт вслед за меткой: быстро — просто меняется, на последних фильмах и под рукой перекатывается в сторону хода
+let fast = false, liveAt = 0;
 function setFast(on) {
   if (on === fast) return;
   fast = on;
-  if (on) { const n = curSpin?.snapshot.length || 0; setText($('#nowQuiet'), curSpin?.mode === 'elimination' ? `Вылетит один из ${n}` : `Выбираем из ${n}`); }
   $('#now').classList.toggle('fast', on);
 }
 function showCurrent(it) {
   const run = wheel.anim, was = fast;
   // меньше трёх фильмов в секунду — название успевают прочитать
   if (run) setFast(!(wheel.speed * wheel.items.length < 3 && performance.now() - run.start > run.dur * 0.2)); else setFast(false);
-  if (fast) return;
+  if (run && performance.now() - run.start > run.wait) outShown = false; // тронулось: название прошлого выбывшего уступает место
+  if (fast) {
+    // чаще 18 раз в секунду буквы сливаются, а странице это лишняя работа
+    if (!it || outShown || win || performance.now() - liveAt < 55) return;
+    liveAt = performance.now();
+    $('#current').classList.remove('out', 'long'); $$('.roll-old').forEach(n => n.remove());
+    setText($('#currentTitle'), noHang(it.title));
+    return;
+  }
   $('#shelf .on')?.classList.remove('on');
   if (it) $(`#shelf [data-id="${CSS.escape(it.id)}"]`)?.classList.add('on');
   markHot(it?.id);
@@ -183,7 +190,6 @@ function clearOut() {
   clearTimeout(outTimer);
   if (!outShown) return;
   outShown = false;
-  // серия уже крутит дальше: вместо названия сейчас встанет тихая подпись
   if (!curSpin || curSpin.startedAt > Date.now() + serverOffset) showCurrent(wheel.items[wheel.currentIndex()]);
 }
 
@@ -325,25 +331,39 @@ const shift = (a, b) => ({ x: a.left + a.width / 2 - b.left - b.width / 2, y: a.
 let outPo = null, sinkT = 0;
 function hitWheel(f) {
   if (!f || reduceMotion) return;
+  if (!wheel.rect) return knockOut(f);
   showOut(f, true);
   sinkT = setTimeout(sinkOut, 360);
+}
+// плоское колесо: сектор выбивает из-под метки, он подлетает, кувыркается и падает мимо колеса, а соседи сходятся на его место
+function knockOut(f) {
+  const k = wheel.knock(f.id);
+  if (!k) return;
+  const { cv } = k, d = $('#wheelBox').offsetWidth / 2, x0 = Math.sin(k.turn) * d * 0.54, y0 = (1 - Math.cos(k.turn)) * d * 0.54, T = 0.95;
+  cv.className = 'wedge-out';
+  Object.assign(cv.style, { left: `${k.left}px`, top: `${k.top}px`, width: `${k.width}px`, height: `${k.height}px`, transformOrigin: k.origin.replace(/ .*/, ' 40%') });
+  $('#room').append(cv);
+  const at = t => ({ transform: `translate(${(x0 + d * 0.85 * t).toFixed(1)}px, ${(y0 + d * (3.1 * t * t - 1.45 * t)).toFixed(1)}px) rotate(${(k.turn + 2.1 * t * t + 0.25 * t).toFixed(3)}rad) scale(${(1 + 0.1 * Math.min(1, t * 6)).toFixed(3)})`, opacity: Math.min(1, (T - t) / 0.3) });
+  cv.animate(Array.from({ length: 24 }, (_, i) => at(i / 23 * T)), { duration: T * 1000, fill: 'forwards' }).onfinish = () => cv.remove();
 }
 // quick — без показа; «показывать выбывших» держит постер две секунды (убирает closeWin из room.js). Низ обёртки — линия пола
 function showOut(f, quick = false) {
   sinkOut();
-  const from = posterAt(f.id), r = wheel.rect?.(f.id, true) || from, wrap = mkEl('<div class="po-out"></div>'), el = posterEl(f, r);
+  const from = posterAt(f.id), r = wheel.rect?.(f.id, true) || flatSpot(), wrap = mkEl('<div class="po-out"></div>'), el = posterEl(f, r);
   wrap.style.height = `${r.top + r.height}px`; wrap.append(el); $('#room').append(wrap);
-  wheel.hide?.(f.id);
+  if (wheel.rect) wheel.hide(f.id); else wheel.knock(f.id);
   outPo = { id: f.id, wrap, el, h: r.height };
   Motion.to(el, quick ? { x: 0, y: 0, s: 1 } : { x: 0, y: -r.height * 0.05, s: 1.1 }, { from: shift(from, r), response: 0.5, bounce: quick ? 0 : 0.1 });
   clearTimeout(outTimer); outTimer = setTimeout(clearOut, quick ? 1050 : 2500); // зачёркнутое название стоит вместе с постером
 }
+// на плоском колесе показываем крупно посередине: из узкого сектора постера не видно
+const flatSpot = () => { const b = $('#wheelBox').getBoundingClientRect(), w = b.width * 0.4; return { left: b.left + (b.width - w) / 2, top: b.top + (b.height - w * 1.5) / 2, width: w, height: w * 1.5 }; };
 function sinkOut() {
   clearTimeout(sinkT);
   if (!outPo) return;
   const { id, wrap, el, h } = outPo; outPo = null;
-  el.classList.add('dim');
-  Motion.to(el, { x: 0, y: h * 1.2, s: 1 }, { response: 0.8 }).then(() => { wrap.remove(); if (wheel.hidden?.has(id)) wheel.hide(null); });
+  if (wheel.rect) el.classList.add('dim'); // уходит в пол, а у плоского колеса пола нет — гаснет на месте
+  Motion.to(el, wheel.rect ? { x: 0, y: h * 1.2, s: 1 } : { x: 0, y: 0, s: 0.8, o: 0 }, { response: wheel.rect ? 0.8 : 0.4 }).then(() => { wrap.remove(); if (wheel.hidden?.has(id)) wheel.hide(null); });
 }
 
 // ---------- победитель: тот же постер выходит вперёд, то же название едет за ним, «Крутить» становится «Смотреть» ----------

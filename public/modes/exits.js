@@ -223,11 +223,11 @@
   function playExit(kind, rect, color, { el = null, host = null, fly = false } = {}) {
     stopExit();
     if (!KINDS[kind] || !rect.width) return;
-    const S = stage(host, rect, color, null, Math.min(1.5, devicePixelRatio || 1)), small = new Image();
+    const S = stage(host, rect, color, null, document.documentElement.classList.contains('fx-lite') ? 1 : Math.min(1.5, devicePixelRatio || 1)), small = new Image();
     small.src = el?.style.backgroundImage.match(/url\("(.+)"\)/)?.[1] || '';
     const me = run = { S, el, raf: 0 }, [B, F] = S.ctx;
-    // без движения и в лёгком режиме — одна мягкая вспышка за постером
-    if (reduceMotion || document.documentElement.classList.contains('fx-lite')) {
+    // «уменьшить движение» — одна мягкая вспышка за постером
+    if (reduceMotion) {
       const { r } = S; flat(B, S); glow(B, r.x + r.w / 2, r.y + r.h / 2, r.h * 1.1, tint2(S.cols[0]), 0.95); S.els[1].remove();
       S.els[0].animate([{ opacity: 0 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], { duration: 1800, delay: fly ? 300 : 0, fill: 'both', easing: 'ease-in-out' }).finished.then(() => { if (run === me) stopExit(); }, () => {});
       return;

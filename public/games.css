@@ -278,7 +278,8 @@ h1 .old { position: absolute; }
 #cur.out { color: var(--tx3); }
 #curMeta { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 32px; }
 #curMeta .st { font-size: 20px; line-height: 24px; }
-.fast > :is(#cur, #curMeta) { opacity: 0; }
+.fast > #curMeta { opacity: 0; }
+.fast > #cur { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #winRow { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 64px; }
 #winRow .bt { min-height: 56px; padding: 0 28px; border-radius: 28px; }
 .won #cur { font-size: var(--t72); }

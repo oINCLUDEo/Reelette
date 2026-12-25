@@ -50,9 +50,9 @@
 .tk .ten { width: 41cqw; height: 41cqw; right: 4cqw; top: 156cqw; rotate: -12deg; border-radius: 0; color: #3B2402; background: linear-gradient(140deg, #FFF0B8, #F2B632 60%, #C98412); font-size: 17cqw; font-weight: 800;
   clip-path: polygon(50% 0, 60% 13%, 75% 7%, 78% 22%, 93% 25%, 87% 40%, 100% 50%, 87% 60%, 93% 75%, 78% 78%, 75% 93%, 60% 87%, 50% 100%, 40% 87%, 25% 93%, 22% 78%, 7% 75%, 13% 60%, 0 50%, 13% 40%, 7% 25%, 22% 22%, 25% 7%, 40% 13%); }
 /* свой выпавший фильм */
-.own .tk-in { background: linear-gradient(135deg, #C98412, #FFE9A8 28%, #EFB43A 52%, #FFF1BE 74%, #C98412); color: #3B2402; }
-.own i { inset: 4cqw 4cqw auto; height: 143cqw; border-radius: 3cqw 3cqw 0 0; }
-.own em { background: #3B2402; color: #FFE9A8; }
+.tk.own .tk-in { background: linear-gradient(135deg, #C98412, #FFE9A8 28%, #EFB43A 52%, #FFF1BE 74%, #C98412); color: #3B2402; }
+.tk.own i { inset: 4cqw 4cqw auto; height: 143cqw; border-radius: 3cqw 3cqw 0 0; }
+.tk.own em { background: #3B2402; color: #FFE9A8; }
 @media (hover: hover) {
   .pf-fan:not(.open) .tk { transition: translate var(--ui-t) var(--ui), visibility 0s .4s; }
   .pf-fan:not(.open):hover .tk { translate: calc(var(--k) * 5px) 0; } /* раздвигается навстречу */

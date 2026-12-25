@@ -58,7 +58,6 @@
     <div id="now">
       <h1 id="current"><span id="currentTitle">&nbsp;</span></h1>
       <p id="nowMeta"></p>
-      <p id="nowQuiet" aria-hidden="true"></p>
     </div>
     <div class="spin-row" id="spinRow">
       <button class="bt" id="nowVote" aria-pressed="false" hidden><svg viewBox="0 0 24 24" class="heart"><path d="M12 20.5s-7.5-4.6-7.5-10.3A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.6c0 5.7-7.5 10.3-7.5 10.3Z"/></svg><b></b></button>
@@ -386,6 +385,8 @@
           <p class="note" id="filtersNote"></p>
         </div></div>
         <div class="row" id="srcCtl" hidden data-tt="У Кинопоиска русские названия, у TMDB больше фильмов и трейлеров"><span>Искать в</span><div class="pick" id="srcSeg"><span class="pick-ind"></span><button data-src="kinopoisk">Кинопоиск</button><button data-src="tmdb">TMDB</button></div></div>
+        <label class="sw" data-tt="Играет у всех с начала прокрута, пока фильм не выбран. Если музыка уже идёт, она останется"><span>Музыка на старте</span><input type="checkbox" role="switch" id="startOn"></label>
+        <div class="fold" id="startBody"><div><input id="startUrl" class="fld" aria-label="Ссылка на другой трек для старта" autocomplete="off"></div></div>
         <button class="row" id="hookBtn" aria-expanded="false" aria-controls="hookBody"><span>Победителя в канал Discord</span><span class="m" id="hookState"></span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
         <div class="fold" id="hookBody"><div>
           <input id="setHook" class="fld" aria-label="Вебхук Discord" autocomplete="off">

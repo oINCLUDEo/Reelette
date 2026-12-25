@@ -5,12 +5,14 @@ class Wheel {
     this.ctx = canvas.getContext('2d');
     this.cache = document.createElement('canvas');
     this.items = [];           // {id, title, poster, w, target}
+    this.wedges = new Map();   // id → готовый клин (wedge)
     this.rot = 0;
     this.anim = null;
     this.onTick = onTick || (() => {});
     this.onCurrent = onCurrent || (() => {});
     this.onSlow = onSlow; // похоже, устройство не тянет эффекты — один раз за жизнь страницы (panels.js предлагает лёгкий режим)
     this.bornAt = performance.now();
+    this.small = document.documentElement.classList.contains('fx-lite'); // лёгкий режим: без размытых теней
     this.images = new Map();
     this.dirty = true;
     this.curId = null;
@@ -19,7 +21,7 @@ class Wheel {
     this.textW = new Map(); // ширина подписи кеглем 100px: ширина текста растёт с кеглем линейно, мерить каждую сборку незачем
     // подписи рисуются шрифтом интерфейса: когда он догрузился, ширины меряются заново и кэш пересобирается
     // (и на каждую догрузку: шрифт приходит кусками по алфавитам, и «ł», «ż» могут догрузиться посреди вечера)
-    const refont = () => { this.textW.clear(); this.dirty = true; };
+    const refont = () => { this.textW.clear(); this.wedges.clear(); this.dirty = true; };
     document.fonts?.ready.then(refont);
     document.fonts?.addEventListener?.('loadingdone', refont);
     new ResizeObserver(() => this.resize()).observe(canvas);
@@ -37,6 +39,7 @@ class Wheel {
       bg: cs.getPropertyValue('--sheetA').trim(),
       bg2: cs.getPropertyValue('--s2').trim(),
     };
+    this.skin = `${this.colors.seg}|${this.colors.bg}`;
     this.dirty = true;
   }
 
@@ -55,6 +58,7 @@ class Wheel {
     const byId = new Map(prev.map(i => [i.id, i]));
     const next = [];
     const seen = new Set();
+    if (this.lost != null && performance.now() - this.lostAt > 1500 && list.some(f => f.id === this.lost)) this.lost = null; // выбывшего вернули
     for (const f of list) {
       const old = byId.get(f.id);
       next.push({ id: f.id, title: f.title, poster: f.poster, color: f.color, finish: f.finish, w: old ? old.w : (snap ? f.weight : 0), target: f.weight });
@@ -77,7 +81,7 @@ class Wheel {
       const o = prev[i];
       return o.id === n.id && o.title === n.title && o.poster === n.poster && o.color === n.color && o.finish === n.finish && !o.dying === !n.dying;
     });
-    if (!same) { this.dirty = true; this.shown = null; }
+    if (!same) this.dirty = true;
   }
 
   loadImage(url, attempt = 0) {
@@ -85,7 +89,7 @@ class Wheel {
     const img = new Image();
     img.decoding = 'async';
     // только что догруженный постер делает сборки дорогими на любом компьютере — секунду после него скорость не меряем
-    img.onload = () => { img.ok = true; this.dirty = true; this.imgAt = performance.now(); };
+    img.onload = () => { img.ok = true; this.dirty = true; };
     // не загрузилось (сервер или сеть моргнули): пробуем ещё, с паузой побольше и мимо кеша браузера
     img.onerror = () => { if (attempt < 4 && this.images.get(url) === img) setTimeout(() => this.loadImage(url, attempt + 1), 2000 * 3 ** attempt); };
     img.src = attempt ? `${url}${url.includes('?') ? '&' : '?'}r=${attempt}` : url;
@@ -93,6 +97,7 @@ class Wheel {
   }
 
   // по кнопке «Подтянуть недостающие постеры»: ещё раз, мимо кеша, все обложки, что так и не загрузились
+  lite(on) { this.small = on; this.stale = true; }
   reloadFailed() {
     for (const [url, img] of this.images) if (!img.ok) this.loadImage(url, 1);
   }
@@ -156,18 +161,13 @@ class Wheel {
     return t < up ? c * k * (1 - up) ** (k - 1) * t * t / (2 * up) : 1 - c * (1 - t) ** k;
   }
 
-  // веса, которые сейчас нарисованы (на слабом устройстве картинка отстаёт от перетекания на ступеньку):
-  // фильм под стрелкой, название над колесом и подсветка считаются по ним, чтобы не расходиться с картинкой
-  wAt(i) { return this.shown?.length === this.items.length ? this.shown[i] : this.items[i].w; }
-  get shownTotal() { let t = 0; for (let i = 0; i < this.items.length; i++) t += this.wAt(i); return t; }
-
   currentIndex() {
-    const total = this.shownTotal;
+    const total = this.total;
     if (!total) return -1;
     const p = (((-this.rot) % 1) + 1) % 1 * total;
     let acc = 0;
     for (let i = 0; i < this.items.length; i++) {
-      acc += this.wAt(i);
+      acc += this.items[i].w;
       if (p < acc) return i;
     }
     return this.items.length - 1;
@@ -212,45 +212,25 @@ class Wheel {
     let tweening = false, snapped = false;
     for (const it of this.items) {
       const d = it.target - it.w;
-      // выбывший сектор схлопывается медленнее, остальные перетекают в новые размеры
-      if (Math.abs(d) > 0.001) { it.w += d * Math.min(1, dt * (it.dying ? 2.6 : 4.5)); tweening = true; }
+      if (Math.abs(d) > 0.001) { it.w += d * Math.min(1, dt * (it.dying ? 7 : 6)); tweening = true; }
       else if (d) { it.w = it.target; snapped = true; }
     }
-    // крошечная смена веса без перетекания: кэш теперь пересобирается только по делу (setItems), так что её надо заметить здесь
+    // крошечная смена веса без перетекания: кэш пересобирается только по делу (setItems), так что её надо заметить здесь
     if (snapped && !tweening) this.dirty = true;
-    // перетекание весов: кэш с постерами и подписями пересобирается не чаще 30 раз в секунду, на глаз это так же плавно.
-    // На слабом устройстве — ступеньками (решение владельца): секторы перетекают в несколько шагов, зато страница не встаёт.
-    // Режим выбирается в начале перетекания; посреди него возможен только переход в ступеньки (см. judgeWarm).
-    // Каждое четвёртое на слабом идёт плавно — перемерить, вдруг устройство освободилось
-    if (tweening && !this.tweened) {
-      this.tweenN = (this.tweenN || 0) + 1;
-      this.stepMode = Boolean(this.weak) && this.tweenN % 4 !== 0;
-      this.tweenBuilds = 0; this.warm = [];
-      // первая ступенька — через ~120 мс, когда секторы уже заметно сдвинулись (сразу она рисовала почти неподвижную картинку)
-      if (this.stepMode) this.builtAt = now - this.stepMs() + 120;
-    }
+    // пока доли перетекают, колесо каждый кадр складывается из готовых клиньев (compose), целиком собирается один раз, в конце
     this.calibrate(now, tweening);
-    let byTween = false;
-    if (tweening && !this.dirty && now - (this.builtAt || 0) > (this.stepMode ? this.stepMs() : 30)) { this.dirty = true; byTween = true; }
-    if (!tweening && this.tweened) this.dirty = true; // последний кадр перетекания — точные размеры
+    if (!tweening && this.tweened) this.dirty = true;
     this.tweened = tweening;
+    if (tweening) this.stale = true;
     const before = this.items.length;
     this.items = this.items.filter(i => i.target > 0 || i.w > 0.002);
     if (this.items.length !== before) this.dirty = true;
 
     this.turn(now, dt);
 
-    // кэш собираем до подсчёта фильма под стрелкой: оба по одним весам (см. wAt)
-    if (this.dirty) {
-      const t0 = performance.now();
-      this.buildCache();
-      // в замер скорости устройства идут только «тёплые» сборки: по ходу плавного перетекания, кроме первых двух, и когда постеры уже загрузились
-      const ms = performance.now() - t0;
-      if (byTween && ++this.tweenBuilds > 2 && !this.stepMode && now - (this.imgAt || 0) > 1000) { this.warm.push(ms); this.judgeWarm(); }
-      // сборка ступеньки дороже тёплой (кэш картинок успевает остыть) — шаг считаем по её настоящей цене
-      if (byTween && this.stepMode) this.stepCost = this.stepCost ? this.stepCost * 0.7 + ms * 0.3 : ms;
-      this.builtAt = now; this.dirty = false; this.stale = true;
-    }
+    if (this.dirty && !tweening) { this.buildCache(); this.dirty = false; this.stale = true; this.fine = now + 350; }
+    // встало — клинья, которые пришлось растянуть или сжать, перерисовываются начисто, по три за кадр
+    else if (this.fine && now > this.fine && !this.anim && !tweening && !this.polish()) { this.fine = 0; this.buildCache(); this.stale = true; }
     const idx = this.notice();
 
     // в покое кадр не меняется: перерисовываем, только когда колесо крутится, сектор приподнят после остановки
@@ -260,28 +240,6 @@ class Wheel {
       this.sig = sig; this.stale = false;
       this.draw(now, idx);
     }
-  }
-
-  // Слабое устройство — по процессорному времени тёплой сборки кэша (медиана трёх и больше) на мегапиксель холста:
-  // не меньше 15 мс и не меньше 30 мс/Мп. Время кадра не годится: оно зависит от частоты экрана (30 Гц, энергосбережение) и от 4K.
-  // Тёплые — сборки по ходу плавного перетекания, кроме первых двух и секунды после догрузки постера. Первые тёплые всё равно
-  // дороже поздних (постеры заново раскодируются): на обычных компьютерах это до ~22 мс/Мп (1080p ~8–15 мс, 2K ~20–28, 4K —
-  // меньше на мегапиксель), на процессоре вчетверо медленнее — 37–140 мс/Мп (замер 2026-11-25, tools/perf.js и скрипты критиков).
-  // Выходим из режима, только когда заметно легче (меньше 20 мс/Мп), — чтобы не мигать на пороге
-  judgeWarm() {
-    if (this.warm.length < 3) return;
-    const med = [...this.warm].sort((x, y) => x - y)[this.warm.length >> 1];
-    const perMp = med / (this.cv.width * this.cv.height / 1e6);
-    this.warmMs = med;
-    this.weak = this.weak ? perMp >= 20 : med >= 15 && perMp >= 30;
-    if (this.weak && !this.stepMode) this.stepMode = true; // тормозит уже сейчас — дальше это перетекание идёт ступеньками
-    if (this.weak) this.saySlow();
-  }
-  // шаг ступенек: сборки занимают не больше пятой части времени (5 × цена сборки ступеньки, от 200 до 500 мс);
-  // у выбывшего сектора перетекание длиннее (~2,7 с), шаг не меньше 350 мс — ступенек не больше восьми
-  stepMs() {
-    const s = Math.min(500, Math.max(200, 5 * Math.max(this.warmMs || 40, this.stepCost || 0)));
-    return this.items.some(i => i.dying) ? Math.max(s, 350) : s;
   }
 
   // Сигнал «похоже, тормозит»: только подсказка. Лёгкий режим человек включает сам (решение владельца) — надёжно отличить
@@ -296,7 +254,7 @@ class Wheel {
   // анимаций ников и рамок), поэтому меряем прямо его: небольшая постоянная задача на JS, пять прогонов по одному на кадр,
   // берём самый быстрый — медленный процессор не выполнит её быстрее своей скорости, а случайная помеха минимум не портит.
   // От комнаты, экрана и видеокарты не зависит (замер сборки колеса зависел: холст рисует видеокарта с отложенным выполнением).
-  // Один раз, через 4 с после входа, когда колесо стоит; даёт только подсказку, ступеньками управляет перетекание
+  // Один раз, через 4 с после входа, когда колесо стоит; даёт только подсказку
   calibrate(now, tweening) {
     if (this.slowSaid || this.calibDone || this.anim || tweening || now - this.bornAt < 4000) return;
     (this.calibMs ||= []).push(Wheel.cpuBench());
@@ -323,108 +281,96 @@ class Wheel {
     return { S, c, R, hub: R * 0.2 };
   }
 
-  buildCache() {
-    const { S, c, R, hub } = this.geom();
-    const g = this.cache.getContext('2d');
-    g.clearRect(0, 0, S, S);
-    const total = this.total;
-    this.shown = this.items.map(i => i.w); // эти веса теперь на картинке
-    if (!total) return;
-    const segs = this.colors.seg;
-    const lr = (this.labelRot || 0) * Math.PI * 2;
-    const dpr = S / (this.cv?.clientWidth || S); // раз на сборку, а не на каждую подпись
-    const busy = this.busy;
-    // затемнение к центру одно на все секторы: градиент от центра, у всех одинаковый
-    const shadePoster = g.createRadialGradient(c, c, hub, c, c, R);
-    shadePoster.addColorStop(0, 'rgba(0,0,0,.78)');
-    shadePoster.addColorStop(0.55, 'rgba(0,0,0,.45)');
-    shadePoster.addColorStop(1, 'rgba(0,0,0,.2)');
-    const shadePlain = g.createRadialGradient(c, c, hub, c, c, R);
-    shadePlain.addColorStop(0, 'rgba(0,0,0,.35)');
-    shadePlain.addColorStop(1, 'rgba(255,255,255,.04)');
+  // Сектор готовой картинкой: клин вершиной вниз, серединой дуги вверх. Колесо складывается из клиньев, и, когда фильм выбывает
+  // или добавляется, постеры не перерисовываются: клинья поворачиваются и чуть меняют ширину. rough — какую разницу ширины терпим
+  wedge(it, span, mid, rough) {
+    const { S, R, hub } = this.geom(), busy = this.busy, img = it.poster && this.images.get(it.poster), ok = Boolean(img?.ok);
+    const dpr = S / (this.cv.clientWidth || S);
+    // подпись вдоль радиуса: на узком секторе мелкую не прочитать, там остаётся постер (название и так стоит под колесом)
+    const arcH = span * R * 0.62, fs = Math.min(R * 0.072, arcH * 0.62), named = !busy && arcH >= S / 90 && fs / dpr >= 10.5 && fs >= 9;
+    const flip = named && Math.cos(mid + (this.labelRot || 0) * Math.PI * 2) < -0.01;
+    const key = [S, ok && it.poster, named && it.title, flip, busy ? '' : it.color, this.skin].join('|'), old = this.wedges.get(it.id);
+    if (old?.key === key && Math.abs(span / old.span - 1) <= (span > 0.9 ? Math.min(rough, 0.03) : rough)) return old;
+    const half = span / 2, pad = 2, W = span >= Math.PI ? 2 * R : 2 * R * Math.sin(half), H = span > Math.PI ? 2 * R : R;
+    const cv = old?.cv || document.createElement('canvas'), g = cv.getContext('2d'), cx = W / 2 + pad, up = -Math.PI / 2;
+    cv.width = Math.ceil(W + pad * 2); cv.height = Math.ceil(H + pad * 2); // заодно стирает
+    g.translate(cx, R + pad);
+    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R, up - half, up + half); g.closePath(); g.clip();
+    const segs = this.colors.seg; let n = 0; for (const ch of String(it.id)) n += ch.charCodeAt(0);
+    g.fillStyle = segs[n % segs.length] || '#222'; g.fillRect(-R, -R, 2 * R, 2 * R);
+    const shade = g.createRadialGradient(0, 0, hub, 0, 0, R); // к середине темнее
+    if (ok) { // постер «верхом» к ободу, растянут по клину
+      const w = Math.max(2 * R * Math.sin(Math.min(span, Math.PI) / 2), R * 0.25), k = Math.max(w / img.naturalWidth, R / img.naturalHeight), iw = img.naturalWidth * k, ih = img.naturalHeight * k;
+      g.drawImage(img, -iw / 2, -R - (ih - R) * 0.35, iw, ih);
+      shade.addColorStop(0, 'rgba(0,0,0,.72)'); shade.addColorStop(0.5, 'rgba(0,0,0,.3)'); shade.addColorStop(1, 'rgba(0,0,0,.06)');
+    } else { shade.addColorStop(0, 'rgba(0,0,0,.35)'); shade.addColorStop(1, 'rgba(255,255,255,.04)'); }
+    g.fillStyle = shade; g.fillRect(-R, -R, 2 * R, 2 * R);
+    // кромка по ободу цветом автора (его цвет ника из профиля): видно, чьи фильмы на колесе
+    if (it.color && !busy) { g.beginPath(); g.arc(0, 0, R - S / 160, up - half, up + half); g.strokeStyle = it.color; g.lineWidth = S / 80; g.globalAlpha = 0.9; g.stroke(); g.globalAlpha = 1; }
+    // просвет между секторами: у каждого своя половина
+    if (span < Math.PI * 2 - 0.01) { g.strokeStyle = this.colors.bg; g.lineWidth = Math.max(1.5, S / 320); g.beginPath(); for (const a of [up - half, up + half]) { g.moveTo(0, 0); g.lineTo(Math.cos(a) * R, Math.sin(a) * R); } g.stroke(); }
+    if (named) this.label(g, it.title, fs, flip, ok, dpr);
+    const w = { key, span, cv, cx, cy: R + pad, chord: W };
+    this.wedges.set(it.id, w); return w;
+  }
+  label(g, title, fs, flip, ok, dpr) {
+    const { R, hub } = this.geom(), maxW = R * 0.93 - hub * 1.25 - R * 0.05;
     const textW = (text, fs) => {
       let w = this.textW.get(text);
       if (w === undefined) { const f = g.font; g.font = '700 100px Manrope, sans-serif'; w = g.measureText(text).width; g.font = f; this.textW.set(text, w); }
       return w * fs / 100;
     };
-    let acc = 0;
-    this.items.forEach((it, i) => {
-      const a0 = -Math.PI / 2 + (acc / total) * Math.PI * 2;
-      acc += it.w;
-      const a1 = -Math.PI / 2 + (acc / total) * Math.PI * 2;
-      const span = a1 - a0;
-      if (span <= 0.0005) return;
-      const mid = (a0 + a1) / 2;
-
-      g.save();
-      g.beginPath(); g.moveTo(c, c); g.arc(c, c, R, a0, a1); g.closePath();
-      g.fillStyle = segs[i % segs.length] || '#222';
-      g.fill();
-      g.clip();
-
-      const img = it.poster && this.images.get(it.poster);
-      if (img?.ok) {
-        // постер «верхом» к ободу, растянут по клину
-        g.translate(c, c); g.rotate(mid + Math.PI / 2);
-        const W = Math.max(2 * R * Math.sin(Math.min(span, Math.PI) / 2), R * 0.25);
-        const H = R;
-        const k = Math.max(W / img.naturalWidth, H / img.naturalHeight);
-        const iw = img.naturalWidth * k, ih = img.naturalHeight * k;
-        g.globalAlpha = 0.9;
-        g.drawImage(img, -iw / 2, -R - (ih - H) * 0.35, iw, ih);
-        g.globalAlpha = 1;
-        g.setTransform(1, 0, 0, 1, 0, 0);
-        g.fillStyle = shadePoster; g.fillRect(0, 0, S, S);
-      } else {
-        g.fillStyle = shadePlain; g.fillRect(0, 0, S, S);
-      }
-      if (it.dying) { g.fillStyle = 'rgba(12, 11, 10, .72)'; g.fillRect(0, 0, S, S); } // выбывший темнеет
-      // кромка по ободу цветом автора (его цвет ника из профиля): видно, чьи фильмы на колесе
-      if (it.color && !busy) {
-        g.beginPath(); g.arc(c, c, R - S / 160, a0, a1);
-        g.strokeStyle = it.color; g.lineWidth = S / 80; g.globalAlpha = 0.9; g.stroke(); g.globalAlpha = 1;
-      }
-      g.restore();
-
-      // просвет между секторами
-      g.save();
-      g.strokeStyle = this.colors.bg; g.lineWidth = Math.max(1.5, S / 320);
-      g.beginPath(); g.moveTo(c, c); g.lineTo(c + Math.cos(a0) * R, c + Math.sin(a0) * R); g.stroke();
-      g.restore();
-
-      // подпись вдоль радиуса
-      const arcH = span * R * 0.62;
-      if (busy || arcH < S / 90) return;
-      const fs = Math.min(R * 0.072, arcH * 0.62);
-      // узкий сектор: мелкую подпись не прочитать, остаётся постер (название всё равно видно над колесом)
-      // порог и в CSS-пикселях, и в реальных: при отдалении страницы буквы физически мельче
-      if (fs / dpr < 10.5 || fs < 9) return;
-      g.save();
-      g.translate(c, c); g.rotate(mid);
-      const flip = Math.cos(mid + lr) < -0.01;
-      if (flip) g.rotate(Math.PI);
-      g.font = `700 ${fs}px Manrope, sans-serif`;
-      g.fillStyle = '#fff';
-      g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = fs * 0.5;
-      g.textBaseline = 'middle';
-      const maxW = R * 0.93 - hub * 1.25 - R * 0.05;
-      // на постере название целиком или никак: обрезанное «Мартовские…» только шумит. Длинное можно чуть ужать.
-      // Сектору без постера подпись нужна, чтобы его различать, — там остаётся многоточие
-      let text = it.title;
-      const tw = textW(text, fs);
-      if (tw > maxW) {
-        const f2 = fs * maxW / tw;
-        if (f2 >= fs * 0.75 && f2 / dpr >= 10.5 && f2 >= 9) g.font = `700 ${f2}px Manrope, sans-serif`;
-        else if (img?.ok) { g.restore(); return; }
-        else {
-          while (text.length > 1 && textW(text + '…', fs) > maxW) text = text.slice(0, -1);
-          text = text.trimEnd() + '…';
-        }
-      }
-      g.textAlign = flip ? 'left' : 'right';
-      g.fillText(text, flip ? -R * 0.93 : R * 0.93, 0);
-      g.restore();
-    });
+    g.rotate(flip ? Math.PI / 2 : -Math.PI / 2);
+    g.font = `700 ${fs}px Manrope, sans-serif`;
+    g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = fs * 0.5; g.textBaseline = 'middle';
+    // на постере название целиком или никак: обрезанное «Мартовские…» только шумит. Длинное можно чуть ужать.
+    // Сектору без постера подпись нужна, чтобы его различать, — там остаётся многоточие
+    let text = title;
+    const tw = textW(text, fs);
+    if (tw > maxW) {
+      const f2 = fs * maxW / tw;
+      if (f2 >= fs * 0.75 && f2 / dpr >= 10.5 && f2 >= 9) g.font = `700 ${f2}px Manrope, sans-serif`;
+      else if (ok) return;
+      else { while (text.length > 1 && textW(text + '…', fs) > maxW) text = text.slice(0, -1); text = text.trimEnd() + '…'; }
+    }
+    g.textAlign = flip ? 'left' : 'right';
+    g.fillText(text, flip ? -R * 0.93 : R * 0.93, 0);
+  }
+  // сложить колесо вокруг начала координат по нынешним долям
+  compose(g, rough) {
+    const T = this.total; let acc = 0;
+    for (const it of this.items) {
+      const span = it.w / T * Math.PI * 2, mid = -Math.PI / 2 + (acc + it.w / 2) / T * Math.PI * 2; acc += it.w;
+      if (span <= 0.0005 || it.id === this.lost) continue; // место выбитого пусто, соседи сходятся на него
+      const s = this.wedge(it, span, mid, it.dying ? 1 : rough), k = span >= Math.PI ? 1 : 2 * this.geom().R * Math.sin(span / 2) / s.chord;
+      g.save(); g.rotate(mid + Math.PI / 2); g.scale(k, 1); g.drawImage(s.cv, -s.cx, -s.cy); g.restore();
+    }
+  }
+  buildCache() {
+    const { S, c } = this.geom(), g = this.cache.getContext('2d');
+    g.clearRect(0, 0, S, S);
+    if (!this.total) return;
+    g.save(); g.translate(c, c); this.compose(g, 0.12); g.restore();
+    if (this.wedges.size > this.items.length) { const on = new Set(this.items.map(i => i.id)); for (const id of this.wedges.keys()) if (!on.has(id)) this.wedges.delete(id); }
+  }
+  // начисто перерисовать до трёх клиньев, чья ширина разошлась с нынешней; false — таких больше нет
+  polish() {
+    const T = this.total; let acc = 0, left = 3;
+    for (const it of this.items) {
+      const span = it.w / T * Math.PI * 2, mid = -Math.PI / 2 + (acc + it.w / 2) / T * Math.PI * 2, was = this.wedges.get(it.id); acc += it.w;
+      if (was && was.span !== span) { this.wedge(it, span, mid, 0); if (!--left) return true; }
+    }
+    return left < 3;
+  }
+  // выбить сектор: отдаёт его картинку и место на экране (дальше её роняет scene.js), на колесе остаётся просвет
+  knock(id) {
+    const i = this.items.findIndex(x => x.id === id), it = this.items[i], T = this.total; if (!it || !T) return null;
+    let acc = 0; for (let k = 0; k < i; k++) acc += this.items[k].w;
+    const span = it.w / T * Math.PI * 2, mid = -Math.PI / 2 + (acc + it.w / 2) / T * Math.PI * 2, s = this.wedge(it, span, mid, 0.12);
+    const box = this.cv.getBoundingClientRect(), px = box.width / this.cv.width, cv = document.createElement('canvas');
+    cv.width = s.cv.width; cv.height = s.cv.height; cv.getContext('2d').drawImage(s.cv, 0, 0);
+    this.lost = id; this.lostAt = performance.now(); this.landAt = 0; this.dirty = true;
+    return { cv, width: cv.width * px, height: cv.height * px, left: box.left + box.width / 2 - s.cx * px, top: box.top + box.height / 2 - s.cy * px, turn: mid + Math.PI / 2 + this.rot * Math.PI * 2, origin: `${s.cx * px}px ${s.cy * px}px` };
   }
 
   draw(now, idx) {
@@ -443,14 +389,14 @@ class Wheel {
     } else {
       x.save();
       x.translate(c, c); x.rotate(this.rot * Math.PI * 2);
-      x.drawImage(this.cache, -c, -c);
+      if (this.tweened) this.compose(x, 0.12); else x.drawImage(this.cache, -c, -c);
       // подсветка сегмента под стрелкой
-      if (idx >= 0) {
+      if (idx >= 0 && this.items[idx].id !== this.lost) {
         let acc = 0;
-        const st = this.shownTotal;
-        for (let i = 0; i < idx; i++) acc += this.wAt(i);
+        const st = total;
+        for (let i = 0; i < idx; i++) acc += this.items[i].w;
         const a0 = -Math.PI / 2 + (acc / st) * Math.PI * 2;
-        const a1 = a0 + (this.wAt(idx) / st) * Math.PI * 2;
+        const a1 = a0 + (this.items[idx].w / st) * Math.PI * 2;
         // приподнятый сектор: за 0,14 с выходит наружу с тенью, потом плавно садится на место
         const lt = this.landAt && !this.calm ? (now - this.landAt) / 1000 : 1;
         const lift = lt >= 1 ? 0 : lt < 0.14 ? 1 - (1 - lt / 0.14) ** 3 : (1 - (lt - 0.14) / 0.86) ** 2;
@@ -458,7 +404,7 @@ class Wheel {
           const mid = (a0 + a1) / 2, off = R * 0.04 * lift;
           x.translate(Math.cos(mid) * off, Math.sin(mid) * off);
           x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R, a0, a1); x.closePath();
-          x.save(); x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = S / 22 * lift; x.fillStyle = '#000'; x.fill(); x.restore();
+          x.save(); if (!this.small) { x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = S / 22 * lift; } x.fillStyle = '#000'; x.fill(); x.restore();
           x.save(); x.clip(); x.drawImage(this.cache, -c, -c); x.restore();
         }
         x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R, a0, a1); x.closePath();
@@ -467,7 +413,7 @@ class Wheel {
         const hc = this.items[idx].color || this.colors.accent;
         x.beginPath(); x.arc(0, 0, R - S / 300, a0, a1);
         x.strokeStyle = hc; x.lineWidth = S / 120;
-        x.shadowColor = hc; x.shadowBlur = S / 40; x.stroke();
+        if (!this.small) { x.shadowColor = hc; x.shadowBlur = S / 40; } x.stroke();
       }
       x.restore();
     }
@@ -488,7 +434,7 @@ class Wheel {
       }
       x.fillStyle = 'rgba(255,255,255,.16)'; x.fill(dim);
       x.fillStyle = this.colors.light;
-      x.shadowColor = this.colors.accent; x.shadowBlur = S / (crawl ? 40 + breath * 60 : 50);
+      if (!this.small) { x.shadowColor = this.colors.accent; x.shadowBlur = S / (crawl ? 40 + breath * 60 : 50); }
       x.fill(lit);
       x.shadowBlur = 0;
     }
@@ -498,7 +444,7 @@ class Wheel {
     const hg = x.createRadialGradient(c, c, 0, c, c, hub);
     hg.addColorStop(0, this.anim ? '#FFF6E2' : this.colors.accent); hg.addColorStop(1, `color-mix(in srgb, ${this.colors.accent} ${this.anim ? 100 : 45}%, #000)`);
     x.beginPath(); x.arc(c, c, hub * 0.9, 0, Math.PI * 2);
-    x.shadowColor = this.colors.accent; x.shadowBlur = S / (this.anim ? 12 : 40);
+    if (!this.small) { x.shadowColor = this.colors.accent; x.shadowBlur = S / (this.anim ? 12 : 40); }
     x.fillStyle = hg; x.fill(); x.shadowBlur = 0;
   }
 }

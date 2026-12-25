@@ -257,6 +257,10 @@ void main() {
   }
 }`;
 
+  // те же шейдеры, но подешевле, когда рисует процессор: степень заменяют три корня, смаз берёт 4 пробы вместо 16
+  const cheap = s => s.replace(/vec3 enc\(vec3 c\) \{.*\}/, 'vec3 enc(vec3 c) { c = clamp(c, 0., 1.); vec3 a = sqrt(c), b = sqrt(a), d = sqrt(b); return clamp(.662002687 * a + .68412206 * b - .323583601 * d - .022541147 * c, 0., 1.); }')
+    .replace('i < 16;', 'i < 4;').replace('/ 16. - .5', '/ 4. - .5').replace('t /= 16.;', 't /= 4.;');
+
   // положение света для каждого режима; остальное (внимание к фильму под меткой) ведёт скорость
   const LIGHT = {
     rest: { day: 1, dim: 1, lamp: 0.34, focus: 0, show: 1, spot: 0 },
@@ -271,13 +275,21 @@ void main() {
 
   let able; // ответ один на всю страницу: проба создаёт настоящий контекст
   return class Lantern extends Wheel {
-    static ok() {
+    // чем рисует браузер: 'gpu', 'cpu' (аппаратное ускорение выключено) или '' — WebGL2 нет совсем
+    static kind() {
       if (able === undefined) {
-        // без видеокарты (рисует процессор) сцена на весь экран не успевает, там лучше обычное колесо
-        const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true }), info = gl?.getExtension('WEBGL_debug_renderer_info');
-        able = Boolean(gl) && !/swiftshader|llvmpipe|basic render/i.test(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : ''); gl?.getExtension('WEBGL_lose_context')?.loseContext();
+        const probe = strict => document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: strict });
+        let gl = probe(true), kind = 'gpu'; if (!gl) { gl = probe(false); kind = 'cpu'; }
+        const info = gl?.getExtension('WEBGL_debug_renderer_info');
+        able = !gl ? '' : info && /swiftshader|llvmpipe|basic render/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) ? 'cpu' : kind; gl?.getExtension('WEBGL_lose_context')?.loseContext();
       }
       return able;
+    }
+    // объёмная сцена или плоское колесо. Без видеокарты сцена рисуется проще (soft); не вытянул и её — в следующий раз будет плоское
+    static ok() {
+      const k = this.kind(); if (k !== 'cpu') return Boolean(k);
+      let slow; try { slow = localStorage.getItem('kk_softSlow'); } catch {}
+      return !slow && (navigator.hardwareConcurrency || 4) >= 4 && Math.min(innerWidth, innerHeight) > 600;
     }
 
     constructor(cv, opt = {}) {
@@ -290,11 +302,12 @@ void main() {
       this.c = { cx: new Spring(0, 0.6, 0.05), bottom: new Spring(0, 0.6, 0.05), width: new Spring(800, 0.6, 0.05), E: new Spring(0.6), D: new Spring(2, 0.6), front: new Spring(300, 0.6, 0.05), th: new Spring(0.02, 0.6) };
       this.l = {}; for (const k in LIGHT.rest) this.l[k] = new Spring(k === 'dim' ? 1 : 0, 0.9, 1e-3); // темно, пока не пришли фильмы
       this.amp = new Spring(1, 0.35); this.high = new Spring(0.2, 0.6, 1e-5); this.pulse = new Spring(0, 0.5); this.kick = new Spring(0, 0.28); this.kick.b = 0.45; this.sharp = new Spring(0, 0.25);
-      this.gap = new Spring(1, 0.6, 1e-5); this.slip = new Spring(0, 0.12, 1e-5); this.tip = new Spring(0, 0.4, 1e-3); this.cap = new Spring(0, 5, 1e-3); // наименьшее место постера, доля круга; насколько постеры разошлись с дугами (spread); видна ли метка; сколько снега намело (snow)
-      this.springs = [...Object.values(this.c), ...Object.values(this.l), this.amp, this.high, this.pulse, this.kick, this.sharp, this.gap, this.slip, this.tip, this.cap];
+      this.gap = new Spring(1, 0.6, 1e-5); this.even = new Spring(0, 0.9, 1e-4); this.tip = new Spring(0, 0.4, 1e-3); this.cap = new Spring(0, 5, 1e-3); // наименьшее место постера, доля круга; насколько дуги сейчас равны местам постеров (stand); видна ли метка; сколько снега намело (snow)
+      this.springs = [...Object.values(this.c), ...Object.values(this.l), this.amp, this.high, this.pulse, this.kick, this.sharp, this.gap, this.even, this.tip, this.cap];
       this.ready = new Promise(ok => { this.stands = ok; });
       this.thin = 1; this.mode = 'rest'; this.z = 0; this.vel = 0; this.seen = null; this.cells = new Map();
-      this.small = document.documentElement.classList.contains('fx-lite');
+      this.soft = Lantern.kind() === 'cpu'; this.crisp = false; this.hallAt = 0; // рисует процессор: зал в низкой чёткости, начисто — когда всё встало
+      this.small = this.soft || document.documentElement.classList.contains('fx-lite');
       this.data = new Float32Array(FLOATS * 512);
       this.pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
       this.gl = gl; this.build();
@@ -313,7 +326,7 @@ void main() {
       const gl = this.gl;
       const link = (v, f) => {
         const p = gl.createProgram(), u = {};
-        for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(p, h); }
+        for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const h = gl.createShader(t); gl.shaderSource(h, this.soft ? cheap(s) : s); gl.compileShader(h); gl.attachShader(p, h); }
         gl.linkProgram(p);
         if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getAttachedShaders(p).map(h => gl.getShaderInfoLog(h)).join('\n') || gl.getProgramInfoLog(p));
         for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; i < n; i++) { const a = gl.getActiveUniform(p, i).name; u[a] = gl.getUniformLocation(p, a); }
@@ -323,18 +336,18 @@ void main() {
       this.none = gl.createVertexArray(); this.vao = gl.createVertexArray(); gl.bindVertexArray(this.vao);
       this.vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
       let at = 0; [3, 3, 3, 4, 4, 3].forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, FLOATS * 4, at); gl.vertexAttribDivisor(i, 1); at += n * 4; });
-      this.strips = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048; this.ring = this.texture(gl.TEXTURE_2D, true); gl.texStorage2D(gl.TEXTURE_2D, 8, gl.SRGB8_ALPHA8, this.strips, this.strips / 16);
+      this.strips = this.soft ? 1024 : Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048; this.ring = this.texture(gl.TEXTURE_2D, true); gl.texStorage2D(gl.TEXTURE_2D, this.soft ? 6 : 8, gl.SRGB8_ALPHA8, this.strips, this.strips / 16);
       this.big = this.texture(gl.TEXTURE_2D); gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); this.bigOf = null;
       this.fbo = gl.createFramebuffer(); this.fbo2 = gl.createFramebuffer();
-      this.films = null; this.layers = 0; this.cells.clear(); this.stripOld = true;
+      this.films = null; this.layers = 0; this.cells.clear(); this.stripOld = true; this.hallAt = 0; this.hallFbo = this.hallTex = null;
       for (const s of this.looks.values()) s.key = null;
     }
     texture(kind, wrap) {
       const gl = this.gl, t = gl.createTexture(), an = gl.getExtension('EXT_texture_filter_anisotropic');
       gl.bindTexture(kind, t);
-      gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, this.soft ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(kind, gl.TEXTURE_WRAP_S, wrap ? gl.REPEAT : gl.CLAMP_TO_EDGE); gl.texParameteri(kind, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      if (an && !wrap) gl.texParameterf(kind, an.TEXTURE_MAX_ANISOTROPY_EXT, 4); // постеры сбоку стоят под углом
+      if (an && !wrap && !this.soft) gl.texParameterf(kind, an.TEXTURE_MAX_ANISOTROPY_EXT, 4); // постеры сбоку стоят под углом
       return t;
     }
     // место под n картинок. Не хватило — новый массив побольше, старые переезжают внутри видеокарты
@@ -394,6 +407,7 @@ void main() {
       const W = this.cv.clientWidth, H = this.cv.clientHeight; if (!W || !H) return;
       // чётче двух точек на пиксель глаз не видит, а больше 6 Мп встроенная видеокарта не успевает
       this.dpr = Math.min(this.small ? 1 : 2, devicePixelRatio || 1, Math.max(1, Math.sqrt(6e6 / (W * H)))) * (this.was ? this.thin : 1); this.dprWas = devicePixelRatio;
+      if (this.soft) this.dpr = this.crisp ? 1 : Math.min(1, Math.sqrt(4.4e5 / (W * H))) * this.thin;
       const w = Math.round(W * this.dpr), h = Math.round(H * this.dpr);
       const same = this.cv.width === w && this.cv.height === h; if (!same) { this.cv.width = w; this.cv.height = h; }
       if (W !== this.W || H !== this.H) { this.W = W; this.H = H; if (!this.given) this.place(); }
@@ -405,6 +419,11 @@ void main() {
       if (this.paced++ < 0) return; // первые кадры после смены не показательны
       this.lag += ms; if (this.lag < 450 || this.stuck) return;
       const mean = this.lag / this.paced; this.lag = 0; this.paced = -2;
+      if (this.soft) { // процессор не успевает и на грубой картинке — запомним, в следующий раз будет плоское колесо
+        if (mean < 36) return;
+        if (this.thin > 0.65) { this.thin *= 0.8; this.resize(); } else if (mean > 60) try { localStorage.setItem('kk_softSlow', '1'); } catch {}
+        return;
+      }
       if (mean < 21) return;
       if (this.before && mean > this.before * 0.92) { this.thin = 1; this.stuck = true; } else if (this.thin > 0.5) { this.before = mean; this.thin *= 0.75; } else return;
       this.resize();
@@ -476,7 +495,7 @@ void main() {
       const css = getComputedStyle(document.documentElement), hex = (n, d) => { const c = css.getPropertyValue(n).trim(); return /^#[0-9a-f]{6}$/i.test(c) ? c : d; };
       this.hallC = [1, 3, 5].map(i => (parseInt(hex('--hall', '#0A0A0C').slice(i, i + 2), 16) / 255 / 12.92) / 0.0061); this.tone(hex('--lamp', '#FFFFFF'));
     }
-    lite(on) { this.small = on; this.resize(); }
+    lite(on) { this.small = on || this.soft; this.resize(); }
     snow(on) { this.snowy = on; if (on && !this.known) this.cap.snap(1); this.wake(); }
     // отделка числом для шейдера: у неона в дробной части оттенок, .995 — цвет лампы
     finish(it) {
@@ -550,8 +569,8 @@ void main() {
     get alive() { let n = 0; for (const i of this.items) if (!i.dying && i.target > 0) n++; return n; }
     centre(id) { let a = 0; for (const i of this.items) { if (i.id === id) return i.dying ? null : (a + i.w / 2) / this.total; a += i.w; } return null; }
     indexAt(angle) { const r = this.rot; this.rot = angle; const i = super.currentIndex(); this.rot = r; return i; }
-    // кольцо повернули рукой — название меняется вместе с картинкой; в остальное время фильм определяет угол сервера
-    currentIndex() { return (this.pick != null || this.still) && this.seen != null ? this.indexAt(this.seen) : super.currentIndex(); }
+    // повернули рукой или идёт прокрут — название меняется вместе с картинкой; в остальное время фильм определяет угол сервера
+    currentIndex() { return (this.pick != null || this.anim) && this.seen != null ? this.indexAt(this.seen) : super.currentIndex(); }
 
     // Дуги на борту честные, а постеры стоят ровнее: место каждого (d, доля круга) не меньше gap, остаток делят широкие дуги.
     // Новый и выбывший фильм занимает место постепенно, вместе с дугой
@@ -568,22 +587,38 @@ void main() {
       return p;
     }
 
+    // угол дуг → угол самого кольца с постерами
+    ringAt(seen) { return -this.slide(-seen); }
+
+    // Ход считается по кольцу, а не по дугам: оно едет ровно, как один тяжёлый диск, и встаёт в любой точке, а под меткой тот фильм, чей постер
+    // под ней. Угол на дугах (seen) выводится из угла кольца (turned); в конце прокрута оба приходят ровно на угол сервера
     follow(run, real, dt) {
       const T = this.total, off = this.off, first = this.seen == null;
-      if (this.still && !first) { const live = off.step(dt), seen = this.aim + off.x; this.vel = near(seen - this.seen) / real; this.seen = seen; return live; } // искра ещё летит: кольцо стоит, где стояло
+      const go = live => {
+        const was = this.turned, now = this.aim + off.x;
+        this.vel = first ? 0 : near(now - was) / real; this.turned = now; this.seen = -this.slide(-now, true); return live;
+      };
+      if (this.still && !first) return go(off.step(dt)); // искра ещё летит: кольцо стоит, где стояло
       if (this.pick != null) { const c = this.centre(this.pick); if (c == null) this.pick = null; else this.rot = -c; }
-      let aim = this.rot; this.rush = Math.max(this.speed * this.alive, this.speed * 8);
-      if (T && !this.held) {
-        // фильм под меткой тянет к середине: стоит — встаёт ровно, на последних фильмах кольцо идёт с лёгкими остановками, как с защёлкой
-        const p = (((-this.rot) % 1) + 1) % 1 * T, i = super.currentIndex(); let a = 0; for (let j = 0; j < i; j++) a += this.items[j].w;
-        const half = this.items[i].w / 2, x = clamp((p - a - half) / (half || 1), -1, 1);
-        const g = run ? mix(x, Math.sign(x) * Math.abs(x) ** (2 + 3 * Math.min(1, half / T * TAU / 1.2)), (1 - smooth(1.5, 8, this.rush)) * 0.8) : 0;
-        aim += (x - g) * half / T;
+      this.rush = Math.max(this.speed * this.alive, this.speed * 8);
+      let aim, rest = 0;
+      if (run) {
+        const a = this.ringAt(run.from), z = this.ringAt(run.to);
+        aim = a + (z - a) * (this.rot - run.from) / (run.to - run.from); this.togo = Math.abs(z - aim) * this.alive;
+      } else if (this.was) { aim = this.aim; this.stopAt = performance.now(); } // только что встало
+      else if (!first && (rest = (this.stopAt || -450) + 450 - performance.now()) > 0 && this.pick == null) aim = this.aim; // миг стоит там, где остановилось
+      else {
+        aim = this.rot;
+        if (T && !this.held) { // потом фильм под меткой выходит вперёд и встаёт ровно
+          const p = (((-this.rot) % 1) + 1) % 1 * T, i = super.currentIndex(); let a = 0; for (let j = 0; j < i; j++) a += this.items[j].w;
+          aim += (p - a - this.items[i].w / 2) / T;
+        }
+        aim = this.ringAt(aim);
       }
-      if (this.seen == null) { this.aim = this.seen = aim; this.aimV = 0; }
+      if (first) { this.aim = this.turned = aim; this.aimV = 0; }
       const v = (aim - this.aim) / real;
       if (!run || run !== this.was) { // кольцо не крутится: любую перемену угла проезжаем, а не перескакиваем
-        if (this.was && !run) { off.v += this.aimV; off.r = 0.7; off.b = 0.12; }
+        if (this.was && !run) { off.v += this.aimV; off.r = 1; off.b = 0; }
         if (run) { off.r = clamp(run.dur / 6000, 0.3, 1); off.b = 0; if (this.mode === 'rest' || this.mode === 'dim') this.light('spin'); }
         if (!this.held) off.x += near(this.aim - aim);
         this.aimV = 0;
@@ -594,12 +629,8 @@ void main() {
       }
       if (this.was && !this.anim && this.mode === 'spin') this.light('focus');
       const turned = this.was !== run; this.was = run; this.aim = aim;
-      if (turned) { this.lag = this.before = 0; this.paced = -3; if (this.thin < 1) this.resize(); }
-      const live = off.step(dt), seen = aim + off.x;
-      this.vel = near(seen - this.seen) / real; this.seen = seen;
-      // постеры идут за дугами: на медленном ходу точно, на быстром — ровно, без рывков на границах фильмов
-      this.slip.to(this.slide(-seen) + seen, clamp(this.rush / 12, 0.12, 0.6)); if (first) this.slip.snap();
-      return live || Math.abs(this.vel) > 1e-5;
+      if (turned) { this.lag = this.before = 0; this.paced = -3; if (this.thin < 1 && !this.soft) this.resize(); }
+      return go(off.step(dt)) || rest > 0 || Math.abs(this.vel) > 1e-5;
     }
 
     // ---- кадр ----
@@ -626,7 +657,7 @@ void main() {
       const was = this.curId; this.notice(); if (was !== this.curId && was != null) this.kick.v += clamp(this.vel * 60, -7, 7);
       if (this.box) this.pose(run, now);
       // ход — какую часть своей ширины постер проезжает за кадр: от него и размер переднего постера, и переход к ленте
-      this.move = Math.abs(this.vel) * TAU / 60 / Math.max(0.05, this.high.x / 1.5); this.amp.to(1 - smooth(0.03, 0.1, this.move));
+      this.move = Math.abs(this.vel) * TAU / 60 / Math.max(0.05, this.high.x / 1.5); this.amp.to(run ? 1 - smooth(0.2, 0.7, this.togo) : 1 - smooth(0.03, 0.1, this.move), run ? 0.6 : 0.35); this.even.to(run ? 1 : 0);
       if (run) this.l.focus.to(this.z * 0.8, 1);
       this.tip.to(this.alive ? 1 : 0); this.gap.to(0.82 / Math.max(1, this.alive));
       this.cap.to(this.snowy && !this.anim && Math.abs(this.vel) < 0.4 ? 1 : 0, this.anim || !this.snowy ? 0.5 : 5);
@@ -642,12 +673,14 @@ void main() {
       const gone = i => i.target <= 0 && i.w <= T * 2e-4 && this.look(i).sink.x >= 0.98;
       if (this.items.some(gone)) { this.items = this.items.filter(i => !gone(i)); this.stripOld = true; }
       if (this.fly && (live = true, (this.fly.t += dt / 0.3) >= 1)) { this.fly = null; this.pulse.v = 14; }
+      if (this.crisp && (live || run)) { this.crisp = false; this.resize(); }
       if (this.box && !this.gl.isContextLost()) this.draw(); // холст ещё не на экране — прокрут всё равно идёт и закончится вовремя
       if (this.known) { this.fresh = false; this.stands(); }
       // треть кадров прокрута дольше 36 мс — подсказать лёгкий режим (экран на 30 Гц сюда не попадает)
       if (run) { this.framesN = (this.framesN || 0) + 1; if (real > 0.036) this.slowN = (this.slowN || 0) + 1; } else if (this.framesN) { if (this.framesN > 60 && this.slowN > this.framesN / 3) this.saySlow(); this.framesN = this.slowN = 0; }
       const wait = go - now;
       if (live || run) return this.wake();
+      if (this.soft && !this.crisp) { clearTimeout(this.neat); this.neat = setTimeout(() => { if (!this.raf) { this.crisp = true; this.resize(); } }, 200); }
       this.last = 0; if (wait > 0) { clearTimeout(this.alarm); this.alarm = setTimeout(() => this.wake(), wait - 20); } // отсчёт до прокрута: ждём без кадров
     }
 
@@ -704,13 +737,13 @@ void main() {
 
     // где стоит каждый постер
     stand(v) {
-      this.turned = this.seen - this.slip.x; // угол, на который повёрнуты постеры: дуги повёрнуты на seen
+      const even = this.even.x, arcs = this.turned + near(this.seen - this.turned) * (1 - even); // постеры повёрнуты на turned, дуги — на seen
       const T = this.total || 1, amp = this.amp.x, h0 = this.high.x, hf = this.c.front.x * (v.D - RF) / v.f, gap = 18 * this.unit, list = this.order = [];
       const open = (this.c.front.x / 3 + gap) * (v.D - 1) / v.f; // половина места под крупный постер, рад
       const turn = 0.4 * smooth(0.22, 0.36, this.gap.x * TAU) + 1e-3; // сбоку постер стоял бы к нам ребром: в редком кольце он доворачивается лицом, в плотном загородил бы соседей
       let a = 0, b = 0, half = Math.PI;
       for (const it of this.items) {
-        const k = this.look(it), span = it.w / T * TAU; k.span = span; k.th = near((a + it.w / 2) / T + this.seen) * TAU; a += it.w; k.it = it; list.push(k);
+        const k = this.look(it), part = mix(it.w / T, it.d, even), span = part * TAU; k.span = span; k.th = near(a + part / 2 + arcs) * TAU; a += part; k.it = it; list.push(k);
         k.room = it.d * TAU; k.at = near(b + it.d / 2 + this.turned) * TAU; b += it.d;
         if (Math.abs(k.th) <= span / 2 + 1e-9) half = span / 2;
       }
@@ -759,18 +792,35 @@ void main() {
       gl.uniform4f(u.uLight, l.day.x, l.dim.x, this.glare, l.focus.x); gl.uniform3fv(u.uTone, this.lampC); gl.uniform3fv(u.uHall, this.hallC);
     }
 
+    // картинка для зала поменьше экрана
+    lowHall() {
+      const gl = this.gl, k = this.crisp ? 0.6 : 0.26, w = Math.round(this.W * k), h = Math.round(this.H * k);
+      if (this.hallAt !== w * 1e5 + h) {
+        this.hallAt = w * 1e5 + h; this.hallFbo ||= gl.createFramebuffer(); if (this.hallTex) gl.deleteTexture(this.hallTex);
+        this.hallTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.hallTex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.hallFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.hallTex, 0);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.hallFbo); return [w, h];
+    }
     draw() {
       const gl = this.gl, l = this.l, v = this.v = this.view(), U = this.unit, show = l.show.x, foc = l.focus.x;
       const lamp = this.glare = Math.max(0, l.lamp.x + this.pulse.x * 0.5), day = clamp(l.day.x, 0, 1);
-      this.stand(v); if (this.stripOld) this.strip();
+      this.stand(v); if (this.stripOld && (!this.soft || this.anim || this.hallAt === 0)) this.strip(); // без видеокарты полоса нужна только смазу
       // зал, поднос, лампа
-      gl.viewport(0, 0, this.cv.width, this.cv.height); gl.disable(gl.BLEND);
+      const low = this.soft && this.lowHall(); // зал — плавные переходы, треть чёткости ему хватает
+      gl.viewport(0, 0, low ? low[0] : this.cv.width, low ? low[1] : this.cv.height); gl.disable(gl.BLEND);
       const { p, u } = this.room; gl.useProgram(p); gl.bindVertexArray(this.none); this.common(u);
+      if (low) gl.uniform3f(u.uRes, this.W, this.H, low[0] / this.W);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.ring); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(u.uRing, 1);
       const cur = this.looks.get(this.curId), s = this.spotAt || { x: v.cx, bottom: v.cy + v.f * v.E * (1 / (v.D - RF) - 1 / v.D), width: this.c.front.x / 1.5 };
       gl.uniform4f(u.uSpot, s.x, s.bottom, s.width, Math.max(l.spot.x, foc * 0.7)); gl.uniform4f(u.uWords, v.cx, this.c.bottom.x + 54 * U, 420 * U, 92 * U);
       gl.uniform1f(u.uSeen, near(this.turned || 0)); gl.uniform1f(u.uSmear, Math.min(3, Math.abs(this.vel) * 3)); gl.uniform1f(u.uSoft, Math.log2(Math.max(8, this.high.x / 1.5 / TAU * this.strips * 0.2))); gl.uniform1f(u.uShow, show); gl.uniform1f(u.uFloor, this.small ? 0 : 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (low) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.hallFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+        gl.blitFramebuffer(0, 0, low[0], low[1], 0, 0, this.cv.width, this.cv.height, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.cv.width, this.cv.height);
+      }
 
       this.n = 0;
       const warm = lamp * (1 - day * 0.94), fast = smooth(0.105, 0.16, this.move), quick = 1 - smooth(0.05, 0.3, this.move), list = this.order;

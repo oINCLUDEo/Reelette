@@ -33,7 +33,7 @@
 /* открыто меню этого угла — остальные кнопки гаснут, иначе край меню режет их пополам */
 .tr > .cb { transition: background-color .12s, scale .16s, opacity .16s; }
 .tr > .pop-wrap { transition: opacity .16s; }
-.tr.busy > :not(.own) { opacity: 0; pointer-events: none; }
+.tr.busy > :not(.grown) { opacity: 0; pointer-events: none; }
 /* панель фильмов лежит поверх этого угла, настройки и новости — поверх того, откуда их позвали */
 @media (min-width: 768px) {
   body.panel-on .tr { opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s .2s; }
@@ -316,6 +316,7 @@ body.cine #navMusic.open { opacity: 1; } /* ищут трек — прокрут
 #tip { position: fixed; z-index: var(--z-tip); max-width: 280px; padding: 8px 12px; border-radius: 12px; background: var(--s3); font-size: 13px; line-height: 18px; pointer-events: none; }
 .toasts { top: 84px; bottom: auto; } /* под капсулой: снизу они закрывали название фильма */
 .toast { --shift: -6px; }
+.gpu-row { display: flex; gap: 8px; margin-top: 24px; }
 .toast.lite-hint { display: flex; align-items: center; gap: 16px; padding: 8px 8px 8px 20px; border-radius: 28px; pointer-events: auto; }
 
 /* ---------- телефон ---------- */
