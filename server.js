@@ -514,28 +514,72 @@ function elimPace(n) {
 const CHAPTERS = { 15: 'Топ-15', 5: 'Топ-5' };
 const CHAPTER_INTRO = { 'Топ-15': 3.6, 'Топ-5': 10.5 }; // с; у топ-5 под паузой «Парад пятёрки»: по 1,2 с на фильм
 
+// Обманки выбывания, пока на колесе от 30 до 3 фильмов (клиент — scene.js playTrick, comeBack):
+//   stuck — фильм уходит в стол, застревает и выныривает, а колесо съезжает на соседа; run — сколько секунд едет;
+//   dark — встали на одном, гаснет свет, он цел, а колесо доезжает до пустого места: пропал другой;
+//   back — давно выбывший фильм снова в игре.
+// Это показ, шансы те же: победитель выбран на старте серии. Поэтому и вернуться он иногда должен сам (dies — на скольких фильмах
+// понарошку выбывает), иначе вернувшийся никогда бы не побеждал. TRICK=stuck|dark|back в окружении — обманка на каждом шаге, для проверки
+const TRICKS = { stuck: { wait: 2.7, run: 1.5 }, dark: { wait: 3.2, run: 1.7 } }; // wait — пауза после ложной остановки, с
+const BACK_INTRO = 4.6;
+function planTricks(n) { // n — сколько фильмов на старте; в ответе число фильмов на колесе → обманка
+  const at = {}, taken = [], x = crypto.randomInt(0, 100);
+  // глава («Топ-15», «Топ-5») не должна сыграть дважды: вернувшийся не доводит счёт обратно до неё. Выбывших к этому времени — хотя бы трое
+  const fits = (k, kind) => kind !== 'back' || (k <= n - 3 && k < 30 && !CHAPTERS[k + 1]);
+  const all = Array.from({ length: Math.max(0, Math.min(n, 30) - 2) }, (_, i) => i + 3);
+  if (process.env.TRICK) { for (const k of all) if (fits(k, process.env.TRICK)) at[k] = process.env.TRICK; return { at }; }
+  const many = n < 6 ? Number(x < 35) : x < 15 ? 0 : x < 70 ? 1 : 2; // в среднем одна за серию
+  const plan = { at };
+  for (const kind of shuffle(Object.keys(TRICKS).concat('back')).slice(0, many)) {
+    const free = all.filter(k => fits(k, kind) && taken.every(t => Math.abs(t - k) > 2)); if (!free.length) continue;
+    const k = free[Math.floor(free.length * (crypto.randomInt(0, 1000) / 1000) ** 2)]; // ближе к концу — чаще: там за фильмы уже болеют
+    at[k] = kind; taken.push(k);
+    if (kind === 'back' && crypto.randomInt(0, 3) === 0) { plan.back = k; plan.dies = Math.min(n, k + 3 + crypto.randomInt(0, 6)); }
+  }
+  return plan;
+}
+// «Вернулся»: кого поднять из выбывших перед этим прокрутом. Последние двое не годятся: о них ещё помнят
+function comeBack(r, n) {
+  const p = r.plan; if (!p) return null;
+  const away = r.eliminated.includes(p.winner), old = r.eliminated.slice(0, -2);
+  if (p.at[n] !== 'back' && !(away && n <= p.back)) return null; // фильмы удалили, и счёт проскочил нужное число: победителя возвращаем всё равно
+  delete p.at[n];
+  const id = away ? p.winner : old[crypto.randomInt(0, old.length || 1)]; if (!id) return null;
+  r.eliminated = r.eliminated.filter(x => x !== id);
+  return id;
+}
+
 function startSpin(r, { mode, duration, auto, by, delay }) {
-  const list = activeFilms(r);
+  let list = activeFilms(r);
   if (list.length < 2) return 'Нужно хотя бы два фильма в колесе';
   mode = mode === 'elimination' ? 'elimination' : 'normal';
+  const back = mode === 'elimination' ? comeBack(r, list.length) : null;
+  if (back) list = activeFilms(r);
   const pace = mode === 'elimination' ? elimPace(list.length) : null;
   duration = pace ? pace.duration : Math.min(60, Math.max(0, num(duration, 12))); // 0 — сразу результат, без вращения
-  const chapter = (mode === 'elimination' && r.eliminated.length && CHAPTERS[list.length]) || '';
-  delay = Math.max(pace?.intro || 0, CHAPTER_INTRO[chapter] || 0, Math.min(15, Math.max(0, Math.round(num(delay, 0)))));
+  const chapter = (mode === 'elimination' && !back && r.eliminated.length && CHAPTERS[list.length]) || '';
+  delay = Math.max(back ? BACK_INTRO : 0, pace?.intro || 0, CHAPTER_INTRO[chapter] || 0, Math.min(15, Math.max(0, Math.round(num(delay, 0)))));
   const rt = runtime(r);
   // обычный режим: сектор = шанс победить; выбывание: сектор = шанс вылететь, стрелка выбивает именно по нему
   let W = chanceWeights(r, list);
   if (mode === 'normal' || !r.eliminated.length) lockBets(r, list, W);
-  let landed;
+  let landed, trick = back ? { kind: 'back', id: back } : null;
   if (mode === 'normal') {
     landed = pickWeighted(list, W);
   } else {
     // победитель серии — заранее и по тем же шансам, что в обычном режиме, поэтому равные шансы сохраняются;
     // колесо показывает шанс вылететь, и выбиваются остальные именно по нему
-    if (!r.plan || !list.some(f => f.id === r.plan.winner)) r.plan = { winner: pickWeighted(list, W).id };
-    const E = elimWeights(r, list, W);
-    landed = pickWeighted(list.filter(f => f.id !== r.plan.winner), E);
+    if (!r.plan || !(list.some(f => f.id === r.plan.winner) || r.plan.back && r.eliminated.includes(r.plan.winner))) r.plan = { winner: pickWeighted(list, W).id, ...planTricks(list.length) };
+    const E = elimWeights(r, list, W), n = list.length;
+    landed = (r.plan.dies === n && list.find(f => f.id === r.plan.winner)) || pickWeighted(list.filter(f => f.id !== r.plan.winner), E);
     W = E;
+    const kind = !back && TRICKS[r.plan.at[n]] ? r.plan.at[n] : null, i = list.indexOf(landed);
+    if (kind) {
+      delete r.plan.at[n];
+      // ложная остановка — за фильм-два до настоящей, в темноте за два-четыре. Колесо едет в сторону меньших номеров
+      const step = kind === 'stuck' ? 1 + crypto.randomInt(0, 2) : 2 + crypto.randomInt(0, 3);
+      trick = { kind, ...TRICKS[kind], id: list[(i + Math.min(step, n - 1)) % n].id, offset: 0.3 + crypto.randomInt(0, 400) / 1000 };
+    }
   }
 
   // в финале стрелка встаёт у самой границы сектора: колесо еле доползает или чуть не проскакивает.
@@ -548,7 +592,7 @@ function startSpin(r, { mode, duration, auto, by, delay }) {
     filmId: landed.id,
     offset: pace?.stage === 'final' ? (crypto.randomInt(0, 2) ? edge : 1 - edge) : 0.12 + (crypto.randomInt(0, 1000) / 1000) * 0.76,
     turns: pace ? pace.turns : duration ? Math.max(2, Math.round(duration * 0.9)) : 0,
-    stage: pace?.stage || null, left: list.length, chapter,
+    stage: pace?.stage || null, left: list.length, chapter, trick,
   };
   if (duration > 2 && (mode === 'normal' || !r.eliminated.length)) playStart(r, by);
   rt.series = r.spin.auto;
@@ -557,7 +601,7 @@ function startSpin(r, { mode, duration, auto, by, delay }) {
   pushState(r);
 
   const sid = r.spin.sid;
-  rt.finish = setTimeout(() => finishSpin(r, sid), (delay + duration) * 1000 + 150);
+  rt.finish = setTimeout(() => finishSpin(r, sid), (delay + duration + (trick?.wait || 0) + (trick?.run || 0)) * 1000 + 150);
   return null;
 }
 

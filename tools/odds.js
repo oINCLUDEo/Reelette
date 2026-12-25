@@ -33,7 +33,7 @@ function serverFns() {
   const req = createRequire(SERVER);
   const fake = { createServer: () => ({ listen() { return this; }, on() { return this; } }) };
   const wrap = vm.runInThisContext(`(function (require, module, exports, __dirname, __filename) {${fs.readFileSync(SERVER, 'utf8')}
-;return { rooms, chanceWeights, pickWeighted, activeFilms };})`);
+;return { rooms, chanceWeights, pickWeighted, activeFilms, startSpin, finishSpin, runtime };})`);
   process.env.DATA_DIR = dir;
   return wrap(id => (id === 'node:http' || id === 'http' ? fake : req(id)), {}, {}, ROOT, SERVER);
 }
@@ -63,6 +63,38 @@ function sample(label, factors) {
     if (!ok) fails++;
   }
   console.log('');
+}
+
+// серия на выбывание целиком, с обманками: победитель должен выпадать по тем же шансам, что в обычном режиме
+function series(size, runs) {
+  const S = serverFns(), r = S.rooms.room1, authors = ['A', 'B', 'C', 'D'];
+  const films = Array.from({ length: size }, (_, i) => film('f' + i, authors[i % 7 % 4], i % 5 ? {} : { votes: ['gX'] }));
+  Object.assign(r, { mods: {}, startTrack: null });
+  const list = films, W = S.chanceWeights({ ...r, films }, list), sum = list.reduce((a, f) => a + W.get(f.id), 0);
+  const wins = new Map(list.map(f => [f.id, 0])), kinds = { stuck: 0, dark: 0, back: 0 }; let bad = 0, none = 0, returned = 0, backWins = 0;
+  for (let k = 0; k < runs; k++) {
+    Object.assign(r, { films: films.map(f => ({ ...f, votes: [...f.votes] })), history: [], past: [], eliminated: [], plan: null, spin: null, mods: {}, months: {} });
+    const chapters = [], at = []; let last = null, n = 0;
+    while (!r.history.length) {
+      if (++n > size + 5 || S.startSpin(r, { mode: 'elimination', auto: false })) { bad++; break; }
+      clearTimeout(S.runtime(r).finish);
+      const s = r.spin, t = s.trick, out = s.filmId, before = r.eliminated.length;
+      if (s.chapter) chapters.push(s.chapter);
+      if (t) {
+        kinds[t.kind]++; at.push(n); if (t.kind === 'back') last = t.id;
+        if (s.left < 3 || s.left > 30 || t.id === out && t.kind !== 'back' || !s.snapshot.some(f => f.id === t.id)) bad++;
+      }
+      S.finishSpin(r, s.sid);
+      if (r.eliminated.length !== before + 1 && r.eliminated.length || !r.history.length && r.eliminated.at(-1) !== out) bad++;
+    }
+    if (new Set(chapters).size !== chapters.length || at.some((x, i) => i && x - at[i - 1] < 2)) bad++;
+    if (!at.length) none++; if (last) { returned++; if (r.history[0]?.film.id === last) backWins++; }
+    if (r.history[0]) wins.set(r.history[0].film.id, wins.get(r.history[0].film.id) + 1);
+  }
+  const worst = Math.max(...list.map(f => { const p = W.get(f.id) / sum; return Math.abs(wins.get(f.id) / runs - p) / Math.sqrt(p * (1 - p) / runs); }));
+  console.log(`\nСерия из ${size}: ${runs} раз. Обманок на серию ${((kinds.stuck + kinds.dark + kinds.back) / runs).toFixed(2)}, без них ${(none / runs * 100).toFixed(0)}%, вернувшийся победил в ${returned ? (backWins / returned * 100).toFixed(0) : 0}% `, kinds);
+  check(bad === 0, `серия из ${size}: каждый прокрут выбивает ровно одного, главы не повторяются, обманки не подряд (${bad})`);
+  check(worst < 4.2, `серия из ${size}: победитель по обычным шансам, худшее отклонение ${worst.toFixed(1)}σ`);
 }
 
 async function server(fn) {
@@ -100,6 +132,7 @@ const post = (p, b) => fetch(base + p, { method: 'POST', headers: { 'content-typ
   });
 
   sample('После снятия (у A средняя 9 → ×1,5, у B оценок нет → ×1)', { gA: 1.5, gB: 1 });
+  for (const [size, runs] of [[4, 4000], [8, 4000], [20, 3000], [40, 1200]]) series(size, runs);
   fs.rmSync(dir, { recursive: true, force: true });
   console.log(fails ? `ИТОГ: ${fails} провал(ов)` : 'ИТОГ: всё сходится');
   process.exit(fails ? 1 : 0);

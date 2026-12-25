@@ -175,6 +175,31 @@
     tone(t, { freq: hz(67), type: 'triangle', peak: 0.1, decay: 0.18, glide: hz(64) });
     tone(t + 0.16, { freq: hz(62), type: 'triangle', peak: 0.1, decay: 0.4, glide: hz(55) });
   }
+  // обманки выбывания (scene.js playTrick, comeBack): фильм вернулся — те же ноты, что у вылета, но вверх; свет щёлкнул; удар в темноте; гул из-под стола
+  function saved() {
+    ac();
+    const t = ctx.currentTime;
+    tone(t, { freq: hz(62), type: 'triangle', peak: 0.1, decay: 0.18, glide: hz(67) });
+    tone(t + 0.14, { freq: hz(74), type: 'triangle', peak: 0.1, decay: 0.45 });
+  }
+  function lamp() {
+    ac();
+    const t = ctx.currentTime;
+    tone(t, { freq: 1500, type: 'triangle', peak: 0.07, attack: 0.001, decay: 0.03, glide: 700 });
+    tone(t + 0.01, { freq: 120, type: 'sine', peak: 0.12, attack: 0.004, decay: 0.25, glide: 70 });
+  }
+  function thud() {
+    ac();
+    const t = ctx.currentTime;
+    tone(t, { freq: 105, type: 'sine', peak: 0.5, attack: 0.004, decay: 0.55, glide: 36 });
+    tone(t, { freq: 210, type: 'triangle', peak: 0.1, attack: 0.002, decay: 0.12, glide: 80 });
+  }
+  function rise() {
+    ac();
+    const t = ctx.currentTime;
+    tone(t, { freq: 42, type: 'sine', peak: 0.3, attack: 1.1, decay: 0.5, glide: 98 });
+    tone(t, { freq: 63, type: 'triangle', peak: 0.06, attack: 1.1, decay: 0.5, glide: 147 });
+  }
   // сердцебиение, пока финальное колесо доползает: два глухих удара
   function heart() {
     ac();
@@ -291,7 +316,7 @@
   }
 
   window.Sfx = {
-    unlock: ac, tick, beep, win, out, splat, caw, heart, coin, pay,
+    unlock: ac, tick, beep, win, out, splat, caw, heart, coin, pay, saved, lamp, thud, rise,
     spinStart, spinStop: () => spinStop(false),
     preload: load, songPlay, songFade, film,
   };

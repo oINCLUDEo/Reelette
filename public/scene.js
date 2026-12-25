@@ -97,7 +97,7 @@ function setFast(on) {
 function showCurrent(it) {
   const run = wheel.anim, was = fast;
   // меньше трёх фильмов в секунду — название успевают прочитать
-  if (run) setFast(!(wheel.speed * wheel.items.length < 3 && performance.now() - run.start > run.dur * 0.2)); else setFast(false);
+  if (run) setFast(!run.nudge && !(wheel.speed * wheel.items.length < 3 && performance.now() - run.start > run.dur * 0.2)); else setFast(false);
   if (run && performance.now() - run.start > run.wait) outShown = false; // тронулось: название прошлого выбывшего уступает место
   if (fast) {
     // чаще 18 раз в секунду буквы сливаются, а странице это лишняя работа
@@ -336,7 +336,8 @@ function hitWheel(f) {
   sinkT = setTimeout(sinkOut, 360);
 }
 // плоское колесо: сектор выбивает из-под метки, он подлетает, кувыркается и падает мимо колеса, а соседи сходятся на его место
-function knockOut(f) {
+// hang — обманка: сектор взлетел и завис, в ответе — функция, которая вернёт его на место
+function knockOut(f, hang) {
   const k = wheel.knock(f.id);
   if (!k) return;
   const { cv } = k, d = $('#wheelBox').offsetWidth / 2, x0 = Math.sin(k.turn) * d * 0.54, y0 = (1 - Math.cos(k.turn)) * d * 0.54, T = 0.95;
@@ -344,7 +345,10 @@ function knockOut(f) {
   Object.assign(cv.style, { left: `${k.left}px`, top: `${k.top}px`, width: `${k.width}px`, height: `${k.height}px`, transformOrigin: k.origin.replace(/ .*/, ' 40%') });
   $('#room').append(cv);
   const at = t => ({ transform: `translate(${(x0 + d * 0.85 * t).toFixed(1)}px, ${(y0 + d * (3.1 * t * t - 1.45 * t)).toFixed(1)}px) rotate(${(k.turn + 2.1 * t * t + 0.25 * t).toFixed(3)}rad) scale(${(1 + 0.1 * Math.min(1, t * 6)).toFixed(3)})`, opacity: Math.min(1, (T - t) / 0.3) });
-  cv.animate(Array.from({ length: 24 }, (_, i) => at(i / 23 * T)), { duration: T * 1000, fill: 'forwards' }).onfinish = () => cv.remove();
+  const fly = (a, b, ms, easing) => cv.animate(Array.from({ length: 24 }, (_, i) => at(a + (b - a) * i / 23)), { duration: ms, fill: 'forwards', easing });
+  if (!hang) { fly(0, T, T * 1000).onfinish = () => cv.remove(); return; }
+  fly(0, 0.3, 420, 'cubic-bezier(.2, .8, .3, 1)');
+  return () => { fly(0.3, 0, 420, 'cubic-bezier(.5, 0, .3, 1)').onfinish = () => { cv.remove(); wheel.mend(); }; };
 }
 // quick — без показа; «показывать выбывших» держит постер две секунды (убирает closeWin из room.js). Низ обёртки — линия пола
 function showOut(f, quick = false) {
@@ -364,6 +368,70 @@ function sinkOut() {
   const { id, wrap, el, h } = outPo; outPo = null;
   if (wheel.rect) el.classList.add('dim'); // уходит в пол, а у плоского колеса пола нет — гаснет на месте
   Motion.to(el, wheel.rect ? { x: 0, y: h * 1.2, s: 1 } : { x: 0, y: 0, s: 0.8, o: 0 }, { response: wheel.rect ? 0.8 : 0.4 }).then(() => { wrap.remove(); if (wheel.hidden?.has(id)) wheel.hide(null); });
+}
+
+// ---------- обманки выбывания (server.js TRICKS): всё как при настоящем вылете, но фильм остаётся ----------
+// Шаги считаются от времени сервера, поэтому у всех на экране одно и то же. Зашедший посреди обманки видит только её конец
+let trickT = [];
+function runSteps(steps, since) { trickT = steps.filter(([t]) => t > since - 200).map(([t, fn]) => setTimeout(fn, t - since)); }
+const snd = name => { if (settings.sound) Sfx[name](); };
+const holdTitle = (f, out) => { setFast(false); outShown = true; clearTimeout(outTimer); setCurrent(f.title, { out }); updateNow(f); }; // держится, пока его не сменит следующий шаг
+function playTrick(spin, done) {
+  const { kind, id, wait, run, offset } = spin.trick, f = state.films.find(x => x.id === id), gone = spin.filmId, since = Date.now() + serverOffset - spin.startedAt - spin.duration * 1000;
+  wheel.front?.(id); // под меткой стоит он, пока колесо не поедет дальше
+  const steps = [];
+  if (f && since < 400) {
+    steps.push([150, () => { snd('out'); holdTitle(f, true); }]);
+    if (kind === 'stuck') {
+      let back = () => {};
+      if (!reduceMotion) steps.push([160, () => { back = stick(f); }]);
+      steps.push([1750, () => { back(); snd('saved'); holdTitle(f, false); }]);
+    } else {
+      const dark = on => { if (reduceMotion) return; document.body.classList.toggle('lights-out', on); wheel.light?.(on ? 'dark' : 'focus'); snd('lamp'); if (!on) wheel.land(); };
+      steps.push([800, () => dark(true)], [1350, () => { snd('thud'); if (wheel.rect) wheel.hide(gone); else wheel.knock(gone); }], [2150, () => { dark(false); holdTitle(f, false); }]);
+    }
+  }
+  steps.push([wait * 1000, () => {
+    trickT = []; outShown = false;
+    // съезжает на соседа или на пустое место — там прокрут и кончается на самом деле
+    wheel.spin({ ...spin, turns: 0, duration: run, stage: null, nudge: true }, Wheel.endAngle({ ...spin, filmId: id, offset }), Math.max(0, Date.now() + serverOffset - spin.startedAt - (spin.duration + wait) * 1000), done);
+  }]);
+  runSteps(steps, since);
+}
+// фильм уходит вниз и застревает на полпути; в ответе — функция, которая вернёт его на место
+function stick(f) {
+  if (!wheel.rect) return knockOut(f, true) || (() => {});
+  showOut(f, true); clearTimeout(outTimer);
+  const { wrap, el, h } = outPo;
+  sinkT = setTimeout(() => {
+    el.classList.add('dim'); Motion.to(el, { x: 0, y: h * 0.56, s: 1 }, { response: 0.6 });
+    sinkT = setTimeout(() => { Motion.to(el, { x: 0, y: h * 0.5, s: 1 }, { response: 0.16, bounce: 0.5 }); }, 850); // дёрнулся
+  }, 340);
+  return () => {
+    clearTimeout(sinkT); if (outPo?.el !== el) return;
+    outPo = null; el.classList.remove('dim');
+    Motion.to(el, { x: 0, y: 0, s: 1 }, { response: 0.4, bounce: 0.2 }).then(() => { wrap.remove(); if (wheel.hidden?.has(f.id)) wheel.hide(null); wheel.land(); });
+  };
+}
+// «Вернулся»: лампа тлеет, из-под стола гул, и у метки встаёт фильм, который выбыл давно. list — всё колесо вместе с ним
+function comeBack(spin, list) {
+  const f = state.films.find(x => x.id === spin.trick.id), left = spin.startedAt - Date.now() - serverOffset;
+  setCine(true); setFast(false); outShown = true; clearTimeout(outTimer); setCurrent(' ', { still: true }); updateNow(null);
+  wheel.light?.('ember'); snd('rise');
+  let card = null;
+  runSteps([[left - 3300, () => {
+    wheel.front?.(f.id); wheel.setItems(list);
+    if (!wheel.rect && !reduceMotion) { card = posterEl(f, flatSpot()); card.classList.add('risen'); $('#room').append(card); Motion.to(card, { s: 1, o: 1, y: 0 }, { from: { s: 0.8, o: 0, y: 60 }, response: 0.6 }); }
+  }], [left - 2500, () => { wheel.light?.('focus'); wheel.land(); snd('saved'); holdTitle(f, false); }],
+  [left - 700, () => { if (card) Motion.to(card, { s: 0.2, o: 0 }, { response: 0.45 }).then(() => card.remove()); trickT = []; }]], 0);
+}
+// прокрут оборвался посреди обманки: ничего не должно остаться спрятанным
+function stopTrick() {
+  document.body.classList.remove('lights-out');
+  if (!trickT.length) return;
+  trickT.forEach(clearTimeout); trickT = []; outShown = false;
+  $$('.wedge-out, .risen').forEach(n => n.remove());
+  sinkOut(); wheel.hide?.(null); wheel.mend();
 }
 
 // ---------- победитель: тот же постер выходит вперёд, то же название едет за ним, «Крутить» становится «Смотреть» ----------

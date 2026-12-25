@@ -191,6 +191,7 @@ function handle(msg) {
 
 // прокрут прерван: заставки, отсчёт, музыка и отложенное окно победителя убираются, колесо встаёт на серверный угол
 function dropSpin() {
+  stopTrick();
   stopCountdown();
   endDrama();
   musicOff();
@@ -344,8 +345,11 @@ function runSpin(spin) {
   spinningSid = spin.sid;
   curSpin = spin;
   const byId = new Map(state.films.map(f => [f.id, f]));
-  wheel.setItems(spin.snapshot.filter(s => byId.has(s.id)).map(s => wheelItem(byId.get(s.id), s.weight)), { snap: true });
-  const elapsed = Date.now() + serverOffset - spin.startedAt;
+  stopTrick();
+  const elapsed = Date.now() + serverOffset - spin.startedAt, trick = spin.trick;
+  const list = spin.snapshot.filter(s => byId.has(s.id)).map(s => wheelItem(byId.get(s.id), s.weight));
+  const back = trick?.kind === 'back' && elapsed < -3500 && byId.has(trick.id); // обманка «Вернулся»: этот фильм встанет на колесо у всех на глазах
+  wheel.setItems(back ? list.filter(i => i.id !== trick.id) : list, { snap: true });
   // у кого-то на кольце есть выход: файл грузится сейчас, чтобы у победителя не ждать
   if (spin.snapshot.some(s => byId.has(s.id) && (prof(personOf(byId.get(s.id))).exit || 'none') !== 'none')) mode('exits');
   closeWin();
@@ -357,8 +361,9 @@ function runSpin(spin) {
   // (render), но прокрут его не ждёт: не успел — колесо идёт без заставки, опоздавшую showDrama пропустит сама
   if (spin.chapter || spin.stage === 'semi' || spin.stage === 'final') mode('show', () => { if (curSpin?.sid === spin.sid) showDrama(spin); });
   if (elapsed < 0) {
-    if (!spin.chapter) musicOff(); // перед стартом тишина и отсчёт; на главе музыка серии не прерывается
+    if (!spin.chapter && !back) musicOff(); // перед стартом тишина и отсчёт; на главе музыка серии не прерывается
     startCountdown(spin);
+    if (back) comeBack(spin, list);
   } else {
     musicOn();
     launchAt(spin, elapsed);
@@ -372,8 +377,7 @@ function runSpin(spin) {
   }
   // зашедший, когда колесо уже стоит, остановку не видит: без вспышки и осколков
   const live = elapsed < spin.duration * 1000;
-  wheel.spin(spin, state.angle, elapsed, () => {
-    if (live) landFx();
+  const settle = () => {
     spinSettled(); // короткий прокрут мог встать, не дойдя до медленного хода
     doneSid = spin.sid; // сервер закрывает прокрут чуть позже: его state с этим же spin не перезапускает колесо
     spinningSid = null;
@@ -391,6 +395,11 @@ function runSpin(spin) {
     // в серии управление не возвращается между прокрутами, иначе прыгало бы каждые несколько секунд
     if (!state.series || spin.stage === 'final') setCine(false);
     render();
+  };
+  const fake = trick && trick.kind !== 'back'; // встанет, но это ещё не конец (scene.js playTrick)
+  wheel.spin(fake ? { ...spin, filmId: trick.id, offset: trick.offset } : spin, state.angle, elapsed, () => {
+    if (live) landFx();
+    if (fake) playTrick(spin, () => { landFx(); settle(); }); else settle();
   });
   render();
 }
@@ -402,7 +411,7 @@ function launchAt(spin, elapsed = 0) {
 }
 function startCountdown(spin) {
   // пауза под главу — не отсчёт: без сигналов; у заставки финала своя музыка, сигналы бы в неё врезались
-  const quiet = Boolean(spin.chapter) || spin.stage === 'final';
+  const quiet = Boolean(spin.chapter) || spin.stage === 'final' || spin.trick?.kind === 'back';
   const step = () => {
     const left = spin.startedAt - (Date.now() + serverOffset);
     if (left <= 0) {
@@ -445,6 +454,7 @@ function showResult(msg) {
     // на разгоне хватает зачёркнутого названия и падающего постера, окно — когда осталось от двух до пяти.
     // В финале окна нет: проигравший падает, а победитель следом вылетает из открытого колеса
     const withModal = settings.showOut && msg.left <= 5 && msg.left > 1;
+    if (wheel.hidden?.has(f.id) || wheel.lost === f.id) { setTimeout(() => { if (wheel.hidden?.has(f.id)) wheel.hide(null); }, 1000); return; } // пропал в темноте (обманка): падать уже нечему
     hitWheel(withModal ? null : f);
     if (!withModal) return;
     showWin(f, 'out', msg.left);

@@ -272,6 +272,7 @@ void main() {
     winner: { day: 0, dim: 1, lamp: 0, focus: 1, show: 0, spot: 1 },
     dim: { day: 1, dim: 0.3, lamp: 0.16, focus: 0, show: 1, spot: 0 },
     ember: { day: 0, dim: 1, lamp: 0.3, focus: 0, show: 1, spot: 0 },
+    dark: { day: 0, dim: 1, lamp: 0, focus: 0, show: 0, spot: 0 },
   };
   const CARDS = ['#9C3F2C', '#1F5A78', '#2C6A50', '#5A4696', '#8B3560', '#35509A', '#7A2F3A', '#1F6468'];
   const shade = title => { let n = 0; for (const ch of title) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return n % CARDS.length; };
@@ -461,7 +462,7 @@ void main() {
       let t = p, r = 0.6;
       if (this.calm) t = p;
       else if (rest) { this.z = 0; if (this.mode === 'dim') t = { ...p, width: p.width * 0.9, front: p.front * 0.85 }; r = 0.9; } else {
-        if (run) this.z = now < run.start + run.wind ? 0 : (1 - smooth(1.4, 9, this.rush)) * smooth(3500, 6500, run.dur);
+        if (run && !run.nudge) this.z = now < run.start + run.wind ? 0 : (1 - smooth(1.4, 9, this.rush)) * smooth(3500, 6500, run.dur);
         const wide = { width: b.width * mix(0.7, 1, smooth(1, 12, n)), E: p.E * 0.74, D: p.D + 0.1, front: p.front }, z = this.z;
         t = { width: mix(wide.width, p.width * 1.5, z), E: mix(wide.E, p.E * 0.5, z), D: mix(wide.D, p.D + 0.1, z), th: p.th, front: mix(wide.front, Math.min(b.frontHeight * 1.4, (b.bottom - b.top) * 0.8), z) };
         r = 1.5;
@@ -482,7 +483,7 @@ void main() {
       this.mode = mode; this.spotAt = spot || null; if (mode === 'spin') this.z = 0; // общий план: без наезда, оставшегося от прошлой остановки
       if (mode === 'winner') this.solo = !this.hidden;
       if (!this.known) return; // свет ждёт первых фильмов: пустой стол не показываем
-      const slow = performance.now() - this.dawn < 500 ? 0.5 : mode === 'rest' ? 1.3 : mode === 'spin' ? 0.95 : 0.8;
+      const slow = mode === 'dark' ? 0.1 : performance.now() - this.dawn < 500 ? 0.5 : mode === 'rest' ? 1.3 : mode === 'spin' ? 0.95 : 0.8;
       for (const k in LIGHT[mode]) this.l[k].to(LIGHT[mode][k], k === 'lamp' || k === 'show' ? Math.min(0.7, slow) : slow);
       this.wake();
     }
@@ -661,7 +662,7 @@ void main() {
       if (this.box) this.pose(run, now);
       // ход — какую часть своей ширины постер проезжает за кадр: от него и размер переднего постера, и переход к ленте
       this.move = Math.abs(this.vel) * this.zoom * TAU / 60 / Math.max(0.05, this.high.x / 1.5); this.amp.to(run ? 1 - smooth(0.2, 0.7, this.togo) : this.held || this.pick != null ? 1 - smooth(0.03, 0.1, this.move) : 1, 0.6);
-      if (run) this.l.focus.to(this.z * 0.8, 1);
+      if (run && !run.nudge) this.l.focus.to(this.z * 0.8, 1);
       this.tip.to(this.alive ? 1 : 0);
       this.cap.to(this.snowy && !this.anim && Math.abs(this.vel) < 0.4 ? 1 : 0, this.anim || !this.snowy ? 0.5 : 5);
       live = this.feed(now, run) || live;

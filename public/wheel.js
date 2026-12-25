@@ -139,7 +139,7 @@ class Wheel {
     // искра из кнопки «Крутить» долетает до лампы на 420-й мс (scene.js launchFx, lantern.js spark); у быстрых прокрутов выбывания пауза короче.
     // Колесо встаёт там же и тогда же, что без паузы
     const wait = wind ? 0 : Math.min(420, dur * 0.1);
-    this.anim = { from, to, dur, k, wait, wind: Math.min(wind, dur / 4), back, start: performance.now() - elapsedMs, done };
+    this.anim = { from, to, dur, k, wait, wind: Math.min(wind, dur / 4), back, start: performance.now() - elapsedMs, done, nudge: spin.nudge }; // nudge — короткий доезд после обманки
   }
 
   setAngle(a) {
@@ -372,6 +372,8 @@ class Wheel {
     this.lost = id; this.lostAt = performance.now(); this.landAt = 0; this.dirty = true;
     return { cv, width: cv.width * px, height: cv.height * px, left: box.left + box.width / 2 - s.cx * px, top: box.top + box.height / 2 - s.cy * px, turn: mid + Math.PI / 2 + this.rot * Math.PI * 2, origin: `${s.cx * px}px ${s.cy * px}px` };
   }
+
+  mend() { this.lost = null; this.dirty = true; } // выбитый сектор вернулся на место
 
   draw(now, idx) {
     const { S, c, R, hub } = this.geom();
