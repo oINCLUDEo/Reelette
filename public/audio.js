@@ -1,7 +1,7 @@
 // Звук: щелчки колеса, сигналы отсчёта и музыка прокрута (генерируется на лету).
 // Всё на Web Audio и генерируется на лету; из файла — только музыка заставки финала. Браузер разрешает звук только после первого клика по странице.
 (() => {
-  let ctx = null, master = null, noise = null, analyser = null;
+  let ctx = null, master = null, noise = null;
   function ac() {
     if (!ctx) {
       ctx = new AudioContext();
@@ -10,9 +10,6 @@
       master = ctx.createGain();
       master.gain.value = 0.9;
       master.connect(comp).connect(ctx.destination);
-      analyser = ctx.createAnalyser();
-      analyser.fftSize = 1024;
-      master.connect(analyser);
       noise = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
       const d = noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -186,7 +183,72 @@
     tone(t + 0.17, { freq: 54, type: 'sine', peak: 0.2, attack: 0.008, decay: 0.2, glide: 36 });
   }
 
-  // ---- музыка заставки финала: нарезка трека, выровненная по её секундам (public/sfx/finale.mp3, app.js showFinale) ----
+  // ---- «Фильм года» (modes/premiere.js): все звуки идут в свою шину, чтобы оборвать показ разом ----
+  let reel = null;
+  function bus() {
+    ac();
+    if (!reel) { reel = ctx.createGain(); reel.connect(master); }
+    return reel;
+  }
+  const film = {
+    // ракорд: щелчок на цифру, перед темнотой — короткий писк, как на настоящей плёнке
+    leader(last) {
+      const dest = bus(), t = ctx.currentTime;
+      noiseHit(t, { freq: 1300, q: 2, peak: 0.25, decay: 0.05, dest });
+      if (last) tone(t, { freq: 1000, type: 'sine', peak: 0.12, attack: 0.002, decay: 0.09, dest });
+    },
+    // свет включили или выключили
+    lamp() {
+      const dest = bus(), t = ctx.currentTime;
+      noiseHit(t, { freq: 2400, q: 4, peak: 0.3, decay: 0.03, dest });
+      tone(t + 0.01, { freq: 120, type: 'sine', peak: 0.14, attack: 0.004, decay: 0.3, glide: 70, dest });
+    },
+    // фильм встал на стол: щипок, вместе они складываются в мелодию года
+    note(i) {
+      const dest = bus(), t = ctx.currentTime, c = CHORDS[Math.floor(i / 8) % 4];
+      tone(t, { freq: hz(c[ARP[i % 8]] + 12), type: 'triangle', peak: 0.1, decay: 0.7, dest });
+      noiseHit(t, { freq: 900, q: 1.5, peak: 0.08, decay: 0.05, dest });
+    },
+    // мягкий аккорд на смену кадра
+    chord(i, sec = 3.4) {
+      const dest = bus(), t = ctx.currentTime, c = CHORDS[i % 4];
+      tone(t, { freq: hz(c[0] - 12), type: 'sine', peak: 0.16, attack: 0.05, decay: sec, dest });
+      c.forEach((n, k) => tone(t + k * 0.03, { freq: hz(n), type: 'triangle', peak: 0.035, attack: 0.25, decay: sec, dest }));
+    },
+    // удар на названии: низкий бум и долгий хвост
+    hit() {
+      const dest = bus(), t = ctx.currentTime;
+      tone(t, { freq: 96, type: 'sine', peak: 0.55, attack: 0.004, decay: 1.6, glide: 34, dest });
+      noiseHit(t, { freq: 260, q: 0.6, type: 'lowpass', peak: 0.4, decay: 0.45, dest });
+      [45, 52, 57, 64].forEach(n => tone(t, { freq: hz(n), type: 'triangle', peak: 0.06, attack: 0.01, decay: 3, dest }));
+    },
+    // бумага рвётся сверху вниз
+    rip() {
+      const dest = bus(), t = ctx.currentTime;
+      for (let i = 0; i < 16; i++) noiseHit(t + i * 0.022, { freq: 5200 - i * 200, q: 0.8, peak: 0.1 + (i % 3) * 0.05, decay: 0.05, dest });
+      tone(t + 0.36, { freq: 90, type: 'sine', peak: 0.3, attack: 0.004, decay: 0.5, glide: 45, dest });
+    },
+    // дробь: нарастает sec секунд и обрывается
+    roll(sec) {
+      const dest = bus(), t = ctx.currentTime;
+      for (let x = 0; x < sec; x += 0.045) noiseHit(t + x, { freq: 1500 + (x * 22 | 0) % 2 * 260, q: 0.9, peak: 0.03 + 0.15 * (x / sec) ** 2, decay: 0.06, dest });
+      tone(t, { freq: 55, type: 'sine', peak: 0.12, attack: sec * 0.9, decay: 0.1, dest });
+    },
+    fanfare() {
+      const dest = bus(), t = ctx.currentTime;
+      [[0, 60], [0.14, 60], [0.28, 60], [0.42, 67], [0.42, 64], [0.42, 72]].forEach(([d, n]) => tone(t + d, { freq: hz(n + 12), type: 'sawtooth', peak: 0.055, attack: 0.012, decay: d > 0.4 ? 2 : 0.13, dest }));
+      [48, 55, 60, 64, 67, 76].forEach(n => tone(t + 0.42, { freq: hz(n), type: 'triangle', peak: 0.08, attack: 0.02, decay: 2.6, dest }));
+      noiseHit(t + 0.42, { freq: 6500, type: 'highpass', q: 0.5, peak: 0.12, decay: 0.45, dest });
+    },
+    stop() {
+      if (!reel) return;
+      const g = reel, t = ctx.currentTime; reel = null;
+      g.gain.setValueAtTime(1, t); g.gain.linearRampToValueAtTime(0, t + 0.3);
+      setTimeout(() => g.disconnect(), 400);
+    },
+  };
+
+  // ---- музыка заставки финала: нарезка трека, выровненная по её секундам (public/sfx/finale.mp3, modes/show.js showFinale) ----
   const songs = {};
   function load(url) {
     ac();
@@ -230,8 +292,7 @@
 
   window.Sfx = {
     unlock: ac, tick, beep, win, out, splat, caw, heart, coin, pay,
-    analyser: () => analyser,
     spinStart, spinStop: () => spinStop(false),
-    preload: load, songPlay, songFade,
+    preload: load, songPlay, songFade, film,
   };
 })();

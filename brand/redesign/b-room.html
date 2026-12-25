@@ -1,0 +1,1015 @@
+<!doctype html>
+<!--
+  Reelette, комната. Направление «Крупный план».
+
+  МИР. На экране один предмет — кольцо из постеров — и одна камера. Точка под стрелкой стоит на месте, камера меняет только
+  радиус кольца R и сдвиг кадра. R в покое подобран так, чтобы средний постер у стрелки всегда был одной величины: 50 фильмов
+  делают дугу положе, 12 — круче, читается одинаково. На прокруте камера держит постоянной скорость постеров на экране:
+  колесо летит — отъехала, замедляется — приблизилась. Интерфейс висит на той же камере, своих таймеров у него нет.
+
+  ПАЛИТРА. Цвет на экране дают постеры, интерфейс — белый с прозрачностью на чёрном. Контраст посчитан.
+    --bg #08080A комната   --s1 #1A1A1D поверхность   --s2 #252529 поле, ряд под рукой   --s3 #323237 выбранное, нажатие
+    --t1 белый 94 %: 17.6:1    --t2 белый 66 %: 7.4:1 и выше на любой поверхности    --t3 белый 50 %: 4.9:1 и выше
+    --fill белый 10 % — кнопки прямо на сцене, им нужен цвет того, что под ними
+    --live #FF5146 — единственный акцент, 6.2:1. Лампа «идёт съёмка»: стрелка на прокруте, свой голос, бегущая линия музыки.
+    Главная кнопка белая, она на экране одна.
+  ШРИФТ. Wix Madefor Display 800 — названия; Manrope — остальное. Ступени: 13 / 15 / 18 / 24 / 40 / 60.
+  СЕТКА 8. Поля экрана 32 (телефон 16), панели 16 (телефон 8). Высоты управления: 40 / 56 / 64.
+  РАДИУСЫ концентрические: поверхность 28 = ряд 16 + отступ 12; капсулы — половина высоты; постер в ряду 6, на сцене 20.
+  ПРУЖИНЫ (период в секундах, отскок): нажатие .32; то, что переезжает, .46–.56 / .1; камера .5 на наезде, .75 в покое, .95 на отъезде, без отскока.
+  Кнопка и есть панель: любая поверхность вырастает из своей кнопки и туда же уходит. Всё прерывается на ходу.
+  Состояния для проверки: ?n=0, 2, 5, 12, 50 — столько фильмов на колесе.
+-->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Пятница — Reelette</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Wix+Madefor+Display:wght@800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#08080A; --s1:#1A1A1D; --s2:#252529; --s3:#323237;
+  --t1:rgb(255 255 255/.94); --t2:rgb(255 255 255/.66); --t3:rgb(255 255 255/.5);
+  --fill:rgb(255 255 255/.1); --live:#FF5146; --ink:#08080A;
+  --f1:13px; --f2:15px; --f3:18px; --f4:24px; --f5:40px; --f6:60px;
+  --g:8px; --edge:32px;
+  --r:28px; --r-in:16px; --r-po:6px; --r-stage:20px;
+  --head:"Wix Madefor Display",sans-serif; --ui:"Manrope",sans-serif;
+  /* та же пружина move для списков, которые едут через WAAPI */
+  --spring:linear(0,.047,.155,.289,.425,.551,.661,.752,.824,.88,.922,.952,.973,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.004,1.003,1.003,1);
+}
+@media (max-width:767px){:root{--edge:16px;--f5:28px;--f6:34px}}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--t1);font:600 var(--f2)/1.35 var(--ui);-webkit-font-smoothing:antialiased;overscroll-behavior:none}
+button,input{font:inherit;color:inherit;background:none;border:0;padding:0}
+button{cursor:pointer;touch-action:manipulation}
+h1,h2,h3{font:800 var(--f5)/1.04 var(--head);letter-spacing:-.04em;text-wrap:balance}
+svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+img{display:block}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid #fff;outline-offset:3px}
+input:focus-visible{outline:0}
+.num{font-variant-numeric:tabular-nums}
+
+#world{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-4px}
+#world.drag{cursor:grabbing}
+
+/* ---------- Нажатие: одно на всё ---------- */
+.press{transition:background-color .18s,color .18s,scale .32s var(--spring)}
+.press:active{scale:.96;transition-duration:.18s,.18s,.08s}
+.round{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--s1);color:var(--t1);position:relative}
+.pill{height:56px;border-radius:28px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 24px;background:var(--s1);font-weight:700;white-space:nowrap}
+.pill.white{background:#fff;color:var(--ink)}
+.quiet{height:40px;padding:0 12px;border-radius:20px;color:var(--t2);font-weight:700}
+@media (hover:hover){
+  .round:hover,.pill:hover{background:var(--s3)}
+  .pill.white:hover{background:#E6E6E8}
+  .quiet:hover{color:var(--t1)}
+}
+
+/* ---------- То, что висит на камере ---------- */
+.hud{position:fixed;z-index:10;will-change:transform,opacity}
+#head{top:24px;left:var(--edge);display:flex;align-items:center;gap:8px;height:40px}
+#head b{font:800 var(--f4)/1 var(--head);letter-spacing:-.04em;margin-right:16px}
+#head .quiet[aria-current=page]{color:var(--t1)}
+#who{top:24px;right:var(--edge);display:flex;align-items:center;gap:8px}
+#faces{display:flex;height:40px;align-items:center;border-radius:20px;padding:0 4px}
+.av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--c);color:#0B0B0D;font:800 13px/1 var(--ui);font-style:normal;flex:none}
+#faces .av{margin-left:-8px;box-shadow:0 0 0 3px var(--bg)}
+#faces .av:first-child{margin-left:0}
+#more{width:40px;height:40px;background:none}
+@media (hover:hover){#more:hover{background:var(--s1)}}
+#rate{top:88px;left:var(--edge);height:56px;padding:0 20px 0 8px;border-radius:16px;gap:12px;font-size:var(--f2)}
+#rate img{width:28px;height:42px;object-fit:cover;border-radius:var(--r-po)}
+#dockL{left:var(--edge);bottom:24px}
+#dockR{right:var(--edge);bottom:24px;display:flex;gap:8px}
+#mini{width:336px;height:64px;border-radius:20px;background:var(--s1);display:flex;align-items:center;padding:0 8px;position:relative;overflow:hidden}
+#mini .open{flex:1;min-width:0;display:flex;align-items:center;gap:12px;height:100%;text-align:left}
+#mini .art{width:48px;height:48px;border-radius:12px;object-fit:cover;object-position:50% 62%;flex:none}
+#mini .tx{min-width:0;flex:1}
+#mini b,#mini span span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mini span span{color:var(--t2);font-size:var(--f1)}
+#mini .ib{width:44px;height:48px;display:grid;place-items:center;border-radius:12px}
+#mini .line,.scrub i{position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--live);transform-origin:0 0}
+.fill svg{fill:currentColor;stroke:none}
+@media (hover:hover){#mini:hover{background:var(--s2)}}
+
+/* ---------- Подпись под стрелкой ---------- */
+#now,#live{position:fixed;left:50%;top:0;z-index:5;width:min(860px,calc(100vw - 32px));margin-left:calc(min(860px,100vw - 32px)/-2);text-align:center;will-change:transform,opacity;pointer-events:none}
+#now h1{font-size:clamp(30px,3.9vw,var(--f6));display:inline-block}
+@media (max-width:767px){#now h1{font-size:var(--f5)}}
+.meta{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 20px;margin-top:12px;color:var(--t2);font-size:var(--f3)}
+.meta b{color:var(--t1);font-weight:700}
+@media (max-width:767px){.meta{font-size:var(--f2);gap:4px 14px;margin-top:8px}}
+#acts{position:fixed;left:50%;z-index:6;width:360px;margin-left:-180px;display:flex;align-items:center;justify-content:center;gap:16px;will-change:transform,opacity}
+#go{height:64px;min-width:200px;border-radius:32px;font:800 var(--f3)/1 var(--ui);letter-spacing:-.01em}
+#go.stop{background:var(--s2);color:var(--t1)}
+#live{font:700 var(--f4)/1.3 var(--ui);color:var(--t2)}
+#live strong{display:block;font:800 128px/1 var(--head);letter-spacing:-.05em;color:var(--t1)}
+@media (max-width:767px){#live strong{font-size:88px}}
+
+.heart svg{fill:transparent;transition:fill .2s,color .2s}
+.heart.me{color:var(--live)} .heart.me svg{fill:currentColor} .pill.heart.me{color:var(--ink)} .pill.heart.me svg{color:var(--live)}
+.heart i{font:800 13px/1 var(--ui);font-style:normal;color:var(--t2)}.heart i:empty{display:none}
+#voteNow{display:flex;align-items:center;justify-content:center;gap:4px}
+#acts .round{transition:background-color .18s,opacity .25s,scale .32s var(--spring)}#acts.solo .round{opacity:0;pointer-events:none}
+
+/* ---------- Поверхность, которая вырастает из кнопки ---------- */
+.sheet{position:fixed;z-index:30;background:var(--s1);will-change:clip-path;overflow:hidden}
+.mf{opacity:clamp(0,calc((var(--p) - var(--late,.3))*2.4),1);transform:translateY(calc((1 - var(--p))*14px));will-change:transform,opacity}
+.inp{display:flex;align-items:center;gap:12px;height:56px;border-radius:var(--r-in);background:var(--s2);padding:0 16px;color:var(--t3)}
+.inp input{flex:1;min-width:0;height:100%;color:var(--t1);font-weight:600}
+.inp input::placeholder{color:var(--t3)}
+.x{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--t2)}
+@media (hover:hover){.x:hover{background:var(--s2);color:var(--t1)}}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:0 16px;border-radius:var(--r-in);text-align:left;font-weight:600}
+.row .end{margin-left:auto;color:var(--t2);font-weight:600}
+@media (hover:hover){button.row:hover{background:var(--s2)}}
+.seg{display:flex;position:relative;background:var(--s2);border-radius:20px;padding:4px;height:48px}
+.seg button{flex:1;position:relative;color:var(--t2);font-weight:700;transition:color .2s;border-radius:16px;padding:0 14px;white-space:nowrap}
+.seg button.on{color:var(--t1)}
+.seg>i{position:absolute;top:4px;bottom:4px;left:0;border-radius:16px;background:var(--s3)}
+.sw{width:48px;height:28px;border-radius:14px;background:var(--s3);margin-left:auto;padding:3px;transition:background-color .2s;flex:none}
+.sw::after{content:"";display:block;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .4s var(--spring)}
+[aria-checked=true] .sw{background:#fff}[aria-checked=true] .sw::after{transform:translateX(20px);background:var(--ink)}
+
+/* Фильмы */
+#films{right:16px;top:16px;bottom:16px;width:440px;border-radius:var(--r);display:flex;flex-direction:column}
+#films .top{padding:12px 12px 0;display:grid;gap:12px}
+#films .bar{display:flex;gap:8px;align-items:center}
+#films .bar .seg{flex:1}
+.scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:8px 12px 24px;scrollbar-width:none}
+.left{display:flex;align-items:center;gap:6px;color:var(--t3);font-size:var(--f1);padding:0 16px;height:16px}
+.left svg{width:16px;height:16px;fill:var(--s3);stroke:none}.left svg.on{fill:var(--live)}
+.g{border-radius:var(--r-in)}
+.gh{display:flex;align-items:center;gap:12px;width:100%;height:56px;padding:0 12px;text-align:left;border-radius:var(--r-in);font-size:var(--f2);font-weight:700}
+.gh .end{margin-left:auto;color:var(--t2);font-weight:600}
+.gh svg{width:18px;height:18px;color:var(--t3);transition:rotate .4s var(--spring)}
+.g.open .gh svg{rotate:180deg}
+.rows{display:flex;padding:0 12px 16px}
+.f{display:block;flex:1 1 0;min-width:0;max-width:48px;height:66px;position:relative;text-align:left}
+.f img{width:44px;height:66px;object-fit:cover;border-radius:var(--r-po);background:var(--s2)}
+.f .tx,.f .end,.f .heart{display:none}
+.g.open .rows{display:block;padding:0 0 12px}
+.g.open .f{display:flex;align-items:center;gap:12px;max-width:none;width:100%;height:72px;padding:0 4px 0 12px;border-radius:var(--r-in);cursor:pointer}
+.g.open .f img{width:40px;height:60px}
+.g.open .f .tx{display:block;flex:1;min-width:0}
+.f .tx b{display:block;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.f .tx span{color:var(--t3);font-size:var(--f1)}
+.g.open .f .end{display:block;color:var(--t2)}
+.g.open .f .heart{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;position:relative;color:var(--t3)}
+.f .heart svg{width:20px;height:20px}.g.open .f .heart.me{color:var(--live)}
+.f .heart i{position:static;font-size:var(--f1);line-height:1}.g.open .f .heart{display:flex;align-items:center;justify-content:flex-end;gap:6px;width:56px;padding-right:12px;border-radius:22px}
+.f.out img{opacity:.35}.f.out .tx b{color:var(--t2)}
+.g.off{opacity:.55}
+@media (hover:hover){.gh:hover,.g.open .f:hover{background:var(--s2)} .g:not(.open) .f:hover{z-index:2} .g:not(.open) .f img{transition:translate .3s var(--spring)} .g:not(.open) .f:hover img{translate:0 -4px}}
+.res .f{display:flex;align-items:center;gap:12px;max-width:none;width:100%;height:72px;padding:0 16px 0 12px;border-radius:var(--r-in);cursor:pointer}
+.res .f img{width:40px;height:60px}.res .f .tx{display:block;flex:1;min-width:0}.res .f .end{display:block;color:var(--t2)}
+.none{padding:24px 16px;color:var(--t2)}
+
+/* Плеер */
+#player{--late:.58;left:16px;bottom:16px;width:400px;max-height:min(764px,calc(100dvh - 32px));border-radius:var(--r);display:flex;flex-direction:column;padding:12px;transition:none}
+#player .big{width:100%;aspect-ratio:16/9;border-radius:var(--r-in);object-fit:cover;object-position:50% 62%;transform-origin:0 0;flex:none}
+#player .cap{display:flex;align-items:center;padding:20px 4px 0 12px}
+#player .cap h3{font-size:var(--f4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-.03em;line-height:1.2}
+#player .cap p{color:var(--t2);display:flex;align-items:center;gap:8px;margin-top:6px}#player .cap p span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#player .cap .av{width:22px;height:22px;font-size:11px}
+.scrub{position:relative;height:4px;border-radius:2px;background:var(--s3);margin:20px 12px 8px;overflow:hidden}
+.scrub i{height:4px}
+.times{display:flex;justify-content:space-between;color:var(--t3);font-size:var(--f1);padding:0 12px}
+.ctl{display:flex;align-items:center;justify-content:center;gap:16px;padding:8px 0 12px}
+.ctl .round{background:none}.ctl .play{background:#fff;color:var(--ink)}
+@media (hover:hover){.ctl .round:hover{background:var(--s2)}.ctl .play:hover{background:#E6E6E8}}
+.vol{display:flex;align-items:center;gap:12px;color:var(--t2);padding:0 12px 12px}
+input[type=range]{appearance:none;flex:1;height:24px;background:none;--v:60%}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,#fff var(--v),var(--s3) 0)}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;margin-top:-6px}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:linear-gradient(90deg,#fff var(--v),var(--s3) 0)}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:#fff}
+#queue{flex:0 1 auto;overflow-y:auto;margin:8px -4px 0;scrollbar-width:none}
+#queue .row{padding:0 12px}
+#queue img,#queue .ph{width:40px;height:40px;border-radius:8px;object-fit:cover;background:var(--s3);display:grid;place-items:center;color:var(--t3);flex:none}
+#queue .ph svg{width:18px;height:18px}
+#queue small{display:block;color:var(--t3);font-size:var(--f1);font-weight:600}
+
+/* Малые поверхности */
+#talk{right:var(--edge);bottom:24px;width:min(560px,calc(100vw - 2*var(--edge)));height:56px;border-radius:28px;display:flex;align-items:center;padding:0 8px;gap:2px}
+#talk .rx{width:40px;height:40px;border-radius:50%;font-size:22px;line-height:40px;flex:none;transition:scale .3s var(--spring)}
+#talk .rx svg{margin:auto;width:22px;height:22px;fill:currentColor;stroke:none}
+#talk input{flex:1;min-width:0;height:40px;border-radius:20px;background:var(--s2);padding:0 16px;margin-left:8px}
+#talk input::placeholder{color:var(--t3)}
+@media (hover:hover){#talk .rx:hover{scale:1.2}}
+.menu{border-radius:var(--r);padding:12px}
+#people{top:16px;right:16px;width:344px}
+#menu{top:16px;right:16px;width:280px}
+#mode{width:320px}
+#mode .lab{display:flex;justify-content:space-between;align-items:center;padding:16px 4px 8px;color:var(--t2);font-size:var(--f1)}
+#mode .fold{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .4s var(--spring),opacity .2s}
+#mode .fold>div{overflow:hidden;min-height:0}
+#mode.elim .fold{grid-template-rows:1fr;opacity:1}
+#rating{left:var(--edge);top:88px;width:392px;border-radius:var(--r);padding:16px}
+#rating .hd{display:flex;gap:16px;align-items:center}
+#rating .hd img{width:64px;height:96px;object-fit:cover;border-radius:12px;transform-origin:0 0}
+#rating h3{font-size:var(--f4);line-height:1.1}
+#rating p{color:var(--t2);margin-top:4px}
+.scale{display:flex;margin-top:16px;background:var(--s2);border-radius:16px;padding:4px}
+.scale button{flex:1;height:44px;border-radius:12px;font-weight:700;color:var(--t2);transition:color .15s,scale .3s var(--spring),background-color .15s}
+.scale button.lit{color:var(--t1)}.scale button.pick{background:#fff;color:var(--ink);scale:1.12}
+
+/* ---------- Карточка фильма: постер выходит из колеса или из ряда ---------- */
+#card{position:fixed;z-index:20;left:50%;top:max(88px,calc(50dvh - 410px));width:800px;margin-left:-400px;display:flex;gap:48px;align-items:center;pointer-events:none}
+#card.on{pointer-events:auto}
+#card .po{width:min(400px,35.6dvh);aspect-ratio:2/3;object-fit:cover;border-radius:var(--r-stage);transform-origin:0 0;flex:none;background:var(--s2)}
+#card .in{flex:1;min-width:0}
+#card h2{font-size:var(--f5);transform-origin:0 0}
+#card h2.short{font-size:var(--f6)}
+#card .meta{justify-content:flex-start;margin-top:16px}
+#acts .round,#card .pill:not(.white),#shut{background:var(--fill)}
+#card .do{display:flex;flex-wrap:wrap;gap:8px;margin-top:32px}
+#card .vote{gap:10px}
+#card .vote svg{width:22px;height:22px}
+.bet{margin-top:32px;color:var(--t2)}
+.bet .chips{display:flex;gap:8px;margin-top:12px}
+.bet .chips button{height:40px;min-width:56px;padding:0 14px;border-radius:20px;background:var(--fill);color:var(--t1);font-weight:700}
+.bet .chips button.on{background:#fff;color:var(--ink)}
+@media (hover:hover){#acts .round:hover,#card .pill:not(.white):hover,#shut:hover,.bet .chips button:hover{background:rgb(255 255 255/.18)}.bet .chips button.on:hover{background:#fff}}
+#shut{top:max(88px,calc(50dvh - 410px));left:50%;margin-left:344px;z-index:21}
+
+@media (min-width:1600px) and (min-height:960px){#card{width:920px;margin-left:-460px;gap:56px}#shut{margin-left:404px}}
+
+@media (min-width:768px) and (max-width:1365px){#card{width:736px;margin-left:-368px;gap:32px}#shut{margin-left:312px}}
+
+/* Игры */
+#games{position:fixed;inset:0;z-index:4;overflow-y:auto;padding:128px var(--edge) 120px;will-change:transform,opacity;scrollbar-width:none}
+#games .wrap{max-width:1120px;margin:auto}
+#games .hd{display:flex;align-items:center;gap:24px;justify-content:space-between;margin-bottom:40px}
+#games .inp{width:400px;background:var(--s1)}
+#games .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(184px,1fr));gap:40px 24px}
+#games .cv{aspect-ratio:2/3;border-radius:16px;overflow:hidden;background:var(--s2);display:grid;place-items:center;font:800 var(--f4)/1.1 var(--head);letter-spacing:-.03em;padding:16px;text-align:center;position:relative;width:100%}
+#games .cv img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#games .gt{display:flex;justify-content:space-between;align-items:center;margin-top:12px;min-height:44px}
+#games .gt b{display:block}#games .gt span{color:var(--t3);font-size:var(--f1)}
+#games .heart{display:flex;align-items:center;gap:6px;height:44px;color:var(--t3);flex:none}#games .heart i{position:static}#games .heart svg{width:20px;height:20px}
+#games .heart.me{color:var(--live)}
+
+/* Реплики и реакции выходят из аватара того, кто их отправил */
+.say{position:fixed;z-index:12;max-width:260px;padding:10px 16px;border-radius:20px 6px 20px 20px;background:#fff;color:var(--ink);font-weight:700;transform-origin:100% 0;pointer-events:none}
+.fly{position:fixed;z-index:40;font-size:44px;line-height:1;pointer-events:none;will-change:transform,opacity}
+.fly svg{width:44px;height:44px;fill:#fff;stroke:none}
+#toast{position:fixed;z-index:50;left:50%;bottom:104px;translate:-50% 0;padding:12px 20px;border-radius:22px;background:#fff;color:var(--ink);font-weight:700;opacity:0;pointer-events:none;white-space:nowrap}
+
+/* ---------- Телефон ---------- */
+@media (max-width:767px){
+  #head{top:16px;gap:0}#head b{font-size:20px;margin-right:8px}#head .quiet{padding:0 8px}
+  #who{top:16px;gap:0}#faces .av:nth-child(n+4){display:none}
+  #dockL{left:16px;right:88px;bottom:16px}#mini{width:auto}
+  #dockR{right:16px;bottom:16px}
+  #dockR #filmsBtn{width:64px;height:64px;border-radius:20px;padding:0;font-size:0;gap:0}
+  #dockR #talkBtn{position:absolute;right:0;bottom:80px}
+  #rate{top:auto;bottom:96px;padding-right:16px}
+  #films{left:8px;right:8px;top:88px;bottom:8px;width:auto}
+  #player{left:8px;right:8px;bottom:8px;width:auto;max-height:calc(100dvh - 96px)}
+  #people,#menu{right:8px;top:8px}
+  #rating{left:16px;right:16px;width:auto;top:auto;bottom:96px}
+  #talk{bottom:88px;flex-wrap:wrap;height:104px;padding:8px;justify-content:space-between;border-radius:28px}
+  #talk input{flex:1 0 100%;margin:0}
+  #card{left:16px;right:16px;width:auto;margin:0;top:80px;bottom:96px;flex-direction:column;gap:20px;text-align:center;justify-content:flex-start}
+  #card .po{width:min(200px,24dvh)}
+  #card .in{width:100%;flex:none}
+  #card h2.short{font-size:var(--f6)}
+  #card .meta,#card .do,.bet .chips{justify-content:center}
+  #card .do{margin-top:20px}.bet{margin-top:20px}#card .do .pill{flex:1}#card .do .vote{flex:1 0 100%}
+  #talkBtn{transition:opacity .2s}.reading #talkBtn{opacity:0;pointer-events:none}
+  #mode{width:auto;right:16px}
+  #shut{top:72px;left:auto;right:16px;margin:0}
+  #games{padding-top:88px}#games .hd{flex-direction:column;align-items:stretch;gap:16px;margin-bottom:24px}#games .inp{width:auto}
+  #games .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 12px}
+}
+@media (max-height:760px) and (min-width:768px){#rate{top:80px}}
+@media (prefers-reduced-motion:reduce){*,*::after{transition-duration:.12s!important}}
+</style>
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.2 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10Z"/></symbol>
+  <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.6c0-.9 1-1.4 1.7-.9l9 6.4c.6.4.6 1.4 0 1.8l-9 6.4c-.7.5-1.7 0-1.7-.9Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.4"/><rect x="13.5" y="5" width="4" height="14" rx="1.4"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 6.4c0-.8.9-1.3 1.6-.8l7.4 5.6c.6.4.6 1.2 0 1.6l-7.4 5.6c-.7.5-1.6 0-1.6-.8Z"/><rect x="16" y="5.4" width="3" height="13.2" rx="1.2"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M12 4c4.7 0 8.5 3.2 8.5 7.3s-3.8 7.3-8.5 7.3c-.9 0-1.8-.1-2.6-.3L5 20.5l.9-3.7c-1.5-1.3-2.4-3.3-2.4-5.5C3.500 7.200 7.300 4 12 4Z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-find" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6.500 6.500 11 11M17.500 6.500l-11 11"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5.500" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="18.500" cy="12" r="1.800"/></g></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9.500 6 6 6-6"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18V6L7.500 9.500ZM15.500 9.200a4 4 0 0 1 0 5.600M18 6.800a7.500 7.500 0 0 1 0 10.400"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.500"/><path d="M8.500 4v16M15.500 4v16M4 12h16"/></symbol>
+  <symbol id="i-crow" viewBox="0 0 24 24"><path d="M2.500 13.500c2.200-.9 4.400-.8 6.300.3l1.600-3.800c.9-2.100 3.500-3.400 5.800-2.600l2 .7 2.800-.4-2.400 1.600c.1 3.200-1.400 6.300-4.400 7.900l.9 3.600h-1.700l-1-3-2.700.8.9 2.200H8.900L8 17.900c-2.600-.2-4.600-2-5.500-4.400z"/></symbol>
+</svg>
+
+<canvas id="world" tabindex="0" role="img" aria-label="Колесо фильмов. Стрелки влево и вправо листают, пробел крутит"></canvas>
+<main id="games" hidden></main>
+
+<div id="now"><h1></h1><div class="meta"></div></div>
+<div id="live" aria-live="polite"></div>
+<div id="acts">
+  <button class="round press heart" id="voteNow" aria-label="Отдать голос"><svg><use href="#i-heart"/></svg><i></i></button>
+  <button class="pill white press" id="go">Крутить</button>
+  <button class="round press" id="modeBtn" aria-label="Режим прокрута"><svg><use href="#i-set"/></svg></button>
+</div>
+
+<header class="hud" id="head"><b>Пятница</b><button class="quiet press" data-tab="kino" aria-current="page">Кино</button><button class="quiet press" data-tab="games">Игры</button></header>
+<div class="hud" id="who"><button id="faces" class="press" aria-label="Кто в комнате"></button><button class="round press" id="more" aria-label="Ещё"><svg><use href="#i-dots"/></svg></button></div>
+<button class="hud pill press" id="rate"></button>
+<div class="hud" id="dockL"><div id="mini"><button class="open"><img class="art" alt=""><span class="tx"><b></b><span></span></span></button><button class="ib fill press" data-m="toggle" aria-label="Пауза"><svg><use href="#i-pause"/></svg></button><button class="ib fill press" data-m="next" aria-label="Следующий"><svg><use href="#i-next"/></svg></button><i class="line"></i></div></div>
+<div class="hud" id="dockR"><button class="round press" id="talkBtn" aria-label="Реакции и чат"><svg><use href="#i-chat"/></svg></button><button class="pill press" id="filmsBtn"><svg><use href="#i-film"/></svg>Фильмы <span class="num"></span></button></div>
+
+<section id="card" hidden aria-label="Фильм"><img class="po" alt=""><div class="in"></div></section>
+<button class="hud round press" id="shut" hidden aria-label="Закрыть"><svg><use href="#i-x"/></svg></button>
+
+<aside class="sheet" id="films" hidden aria-label="Фильмы">
+  <div class="top mf"><div class="bar"><div class="seg" id="tabs"><i></i><button data-t="list" class="on">На колесе <span class="num"></span></button><button data-t="past">Выпадало <span class="num"></span></button></div><button class="x press" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button></div>
+  <label class="inp"><svg><use href="#i-plus"/></svg><input id="add" placeholder="Фильм или ссылка на YouTube" autocomplete="off"></label><div class="left" id="left"></div></div>
+  <div class="scroll mf" id="list"></div>
+</aside>
+<section class="sheet" id="player" hidden aria-label="Музыка">
+  <img class="big" alt="">
+  <div class="cap"><div style="min-width:0;flex:1" class="mt"><h3></h3><p></p></div><button class="x press mf" data-close aria-label="Свернуть"><svg><use href="#i-down"/></svg></button></div>
+  <div class="mf"><div class="scrub"><i></i></div><div class="times num"><span></span><span></span></div>
+  <div class="ctl"><button class="round press" data-m="restart" aria-label="С начала"><svg><use href="#i-restart"/></svg></button><button class="round press fill play" data-m="toggle" aria-label="Пауза"><svg><use href="#i-pause"/></svg></button><button class="round press fill" data-m="next" aria-label="Следующий"><svg><use href="#i-next"/></svg></button></div>
+  <label class="vol"><svg><use href="#i-vol"/></svg><input type="range" value="60" aria-label="Громкость у вас"></label>
+  <label class="inp"><svg><use href="#i-find"/></svg><input id="track" placeholder="Трек или ссылка на YouTube" autocomplete="off"></label></div>
+  <div id="queue" class="mf"></div>
+</section>
+<div class="sheet" id="talk" hidden></div>
+<div class="sheet menu" id="people" hidden></div>
+<div class="sheet menu" id="menu" hidden></div>
+<div class="sheet menu" id="mode" hidden></div>
+<div class="sheet" id="rating" hidden></div>
+<div id="toast" role="status"></div>
+<script src="demo.js"></script>
+<script>
+const D = window.DEMO, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const TAU = Math.PI * 2, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
+const sm = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); }; // мягкая ступенька
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c;
+const pct = x => (x * 100).toLocaleString('ru', { maximumFractionDigits: 1 }) + '%';
+const mins = m => m ? `${Math.floor(m / 60)} ч ${m % 60 ? m % 60 + ' мин' : ''}`.trim() : '';
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const icon = n => `<svg><use href="#i-${n}"/></svg>`;
+
+/* ================= Пружина: цель можно сменить на ходу, место и скорость продолжаются ================= */
+const springs = [];
+class Sp {
+  constructor(x, r = .48, b = .12, eps = 5e-4) { Object.assign(this, { x, t: x, v: 0, r, b, eps }); springs.push(this); }
+  to(t, r = this.r, b = this.b) { if (t !== this.t || this.v) wake(); Object.assign(this, { t, r, b }); if (calm) { this.x = t; this.v = 0; } return this; }
+  set(x) { this.x = this.t = x; this.v = 0; wake(); return this; }
+  get on() { return this.x !== this.t || this.v !== 0; }
+  step(dt) {
+    if (!this.on) return;
+    const w = TAU / this.r, z = 1 - this.b, n = Math.ceil(dt / .004), h = dt / n;
+    for (let i = 0; i < n; i++) { this.v += (w * w * (this.t - this.x) - 2 * z * w * this.v) * h; this.x += this.v * h; }
+    if (Math.abs(this.t - this.x) < this.eps && Math.abs(this.v) < this.eps * 20) { this.x = this.t; this.v = 0; }
+  }
+}
+let running = false, last = 0;
+function wake() { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
+
+/* ================= Данные комнаты ================= */
+const P = Object.fromEntries(D.people.map(p => [p.id, p])), me = D.me;
+const CATALOG = [['Властелин колец: Братство кольца', 2001, 328, 178], ['Список Шиндлера', 1993, 329, 195], ['Звёздные войны: Новая надежда', 1977, 333, 121], ['Убить пересмешника', 1962, 357, 129], ['Волшебник страны Оз', 1939, 379, 102], ['Зелёная миля', 1999, 435, 189], ['Гладиатор', 2000, 474, 155], ['Титаник', 1997, 2213, 194], ['Запах женщины', 1992, 4871, 156], ['Брат 2', 2000, 41520, 127], ['Дэдпул', 2016, 462360, 108], ['Прометей', 2012, 467099, 124], ['Век Адалин', 2015, 522876, 112], ['Джентльмены', 2019, 1143242, 113], ['Гнев человеческий', 2021, 1318972, 119], ['Мстители: Финал', 2019, 843650, 181], ['Кровью и потом: Анаболики', 2013, 596227, 129], ['Мистер Смит едет в Вашингтон', 1939, 387, 129]]
+  .map(([title, year, id, runtime]) => ({ id: 'c' + id, title, year, runtime, genres: [], poster: `posters/${id}.jpg`, votes: [], state: 'on' }));
+let films = D.films.map(f => ({ ...f, votes: [...f.votes] }));
+const q = new URLSearchParams(location.search).get('n'); // проверка на 0, 2, 12, 50 фильмах
+if (q !== null) {
+  const on = films.filter(f => f.state === 'on'), order = on.map((f, i) => on[(i * 7) % on.length]);
+  const pick = [...new Set(order), ...CATALOG.map((c, i) => ({ ...c, by: D.people[i % 5].id }))].slice(0, +q);
+  films = [...pick, ...films.filter(f => f.state !== 'on')];
+}
+const past = D.history.map(h => ({ ...h, by: D.people.find(p => p.name === h.by)?.id, year: D.films.find(f => f.title === h.title)?.year, runtime: D.films.find(f => f.title === h.title)?.runtime, genres: D.films.find(f => f.title === h.title)?.genres || [] }));
+let mode = 'normal', toEnd = true, delay = 0, votesLeft = D.votesLeft, coins = D.coins, bet = null;
+
+/* ================= Кольцо ================= */
+const cv = $('#world'), cx = cv.getContext('2d', { alpha: false });
+const items = []; let tot = 1;
+const onRing = f => f.state === 'on' && !f.ko && !P[f.by]?.off;
+// шанс: люди делят колесо поровну, внутри человека — поровну фильмы, голос прибавляет четверть
+function weigh(snap) {
+  const base = films.filter(f => f.state === 'on' && !P[f.by]?.off), n = {};
+  base.forEach(f => n[f.by] = (n[f.by] || 0) + 1);
+  let sum = 0;
+  films.forEach(f => { f.share = onRing(f) ? 1 / n[f.by] * (1 + .25 * f.votes.length) : 0; sum += f.share; });
+  films.forEach(f => f.share /= sum || 1);
+  films.forEach((f, i) => {
+    let it = items.find(x => x.f === f);
+    if (!it && f.share) { it = { f, w: 0, a: 0, z: 0, g: 0, fall: 0 }; const at = items.findIndex(x => films.indexOf(x.f) > i); at < 0 ? items.push(it) : items.splice(at, 0, it); load(it); }
+    if (it) { it.t = f.share; if (snap) it.w = it.t; }
+  });
+  wake();
+}
+function load(it) {
+  const img = new Image(); img.src = it.f.poster;
+  img.decode().then(() => { it.img = img; it.hi = it.lo = null; glow(it); wake(); }, () => {});
+}
+// свет комнаты — размытый постер под стрелкой: готовится один раз, дальше это обычная маленькая картинка
+function glow(it) {
+  const c = it.glow = document.createElement('canvas'); c.width = 120; c.height = 96;
+  const g = c.getContext('2d'); g.filter = 'blur(12px) saturate(1.5)';
+  g.drawImage(it.img, -10, -40, 140, 210); g.filter = 'none'; g.globalCompositeOperation = 'destination-in';
+  const m = g.createRadialGradient(60, 48, 0, 60, 48, 60); m.addColorStop(0, '#000'); m.addColorStop(.45, 'rgba(0,0,0,.45)'); m.addColorStop(1, 'transparent');
+  g.setTransform(1, 0, 0, .8, 0, 9.6); g.fillStyle = m; g.fillRect(-20, -20, 200, 200);
+  const b = it.blur = document.createElement('canvas'); b.width = 90; b.height = 135; const k = b.getContext('2d'); k.filter = 'blur(7px) brightness(.62)'; k.drawImage(it.img, -8, -8, 106, 151);
+}
+
+let VW, VH, dpr, phone, py, c0, Rwide, Rrest = 1000, H1 = 0;
+const hrS = new Sp(.25, .7, 0, 1e-4), cam = new Sp(Math.log(400), .75, 0, 2e-4), rotS = new Sp(0, .5, 0, 1e-6);
+const out = new Sp(0, .55, 0), cardS = new Sp(0, .52, .1), gamesS = new Sp(0, .55, 0), needle = new Sp(0, .16, .55), lamp = new Sp(0, .3, 0), title = new Sp(1, .25, 0), nowY = new Sp(0, .4, 0, .05);
+function layout() {
+  VW = innerWidth; VH = innerHeight; phone = VW < 768; dpr = Math.min(2, devicePixelRatio || 1, Math.sqrt(5e6 / (VW * VH)));
+  cv.width = Math.round(VW * dpr); cv.height = Math.round(VH * dpr);
+  py = phone ? 104 : clamp(VH * .107, 80, 112);
+  c0 = phone ? Math.min(VW * .56, (VH - 480) * .6) : clamp((VH - 484) * .58, 150, 330); // ширина целого постера у стрелки
+  Rwide = Math.min((VH - py - (phone ? 200 : 40)) / 2, VW / 2 - 16);
+  measure(); wake();
+}
+// R и толщина кольца в покое: опора — небольшой сектор (20-й процентиль), чтобы даже он читался
+function measure() {
+  const live = items.filter(i => i.t > 0).map(i => i.t).sort((a, b) => a - b), n = live.length;
+  if (!n) { Rrest = Rwide * 2.2; return; }
+  const span = Math.min(live[Math.floor(n * .2)] * TAU, Math.PI);
+  Rrest = Math.max(.9 * c0 / (2 * Math.sin(span / 2)), Rwide * 2.2, 1.45 * c0 * 2.5); // мало фильмов: кольцо не сжимается, чтобы внутри поместилось название
+  const h = Math.min(1.45 * c0 / Rrest, .6);
+  hrS.on || hrS.t !== h ? hrS.to(h) : 0;
+}
+
+// форма сектора в координатах центра колеса: дуга, зазор постоянной ширины, скруглённые углы
+function wedge(g, span, R, hr, gap, r) {
+  const Ri = R * (1 - hr), full = span > TAU - .01, a = full ? Math.PI : span / 2 - gap / 2 / R, b = full ? Math.PI : Math.max(.001, span / 2 - gap / 2 / Ri);
+  r = Math.min(r, R * a * .45, R * hr * .3); const da = r / R, db = Math.min(r / Ri, b * .45);
+  const pt = (rad, t) => [Math.sin(t) * rad, -Math.cos(t) * rad], T = -Math.PI / 2;
+  g.beginPath(); g.arc(0, 0, R, T - a + da, T + a - da);
+  g.quadraticCurveTo(...pt(R, a), ...pt(R - r, a + (b - a) * r / (R - Ri)));
+  g.lineTo(...pt(Ri + r, b)); g.quadraticCurveTo(...pt(Ri, b), ...pt(Ri, b - db));
+  g.arc(0, 0, Ri, T + b - db, T - b + db, true);
+  g.quadraticCurveTo(...pt(Ri, -b), ...pt(Ri + r, -b));
+  g.lineTo(...pt(R - r, -a + (a - b) * r / (R - Ri))); g.quadraticCurveTo(...pt(R, -a), ...pt(R, -a + da)); g.closePath();
+}
+// как постер лежит в секторе: узкий и средний заполняет, в широком стоит целиком, а поля — его же цвета
+function fit(it, R, hr) {
+  const span = Math.min(it.w / tot * TAU, Math.PI), cw = 2 * R * Math.sin(span / 2), H = R * hr + R * (1 - hr) * (1 - Math.cos(span / 2)) * (span < 1 ? 1 : 0);
+  const k = it.img ? it.img.naturalHeight / it.img.naturalWidth : 1.5, w = clamp(cw, H / k, H / k * 1.5);
+  return { cw, H, w, h: w * k, y: -R - (w * k - H) * .3 };
+}
+function tile(it, lo) {
+  const hr = +hrS.x.toFixed(4), Rb = Math.round(lo ? 130 * dpr / hr : Math.min(Rrest * 1.12 * dpr, 640 / hr)), key = `${(it.w / tot).toFixed(5)}|${hr}|${Rb}`;
+  let s = lo ? it.lo : it.hi;
+  if (s?.key === key) return s;
+  s ||= document.createElement('canvas'); lo ? it.lo = s : it.hi = s; s.key = key; s.Rb = Rb;
+  const span = it.w / tot * TAU, half = span < Math.PI ? Math.sin(span / 2) * Rb : Rb, bot = Rb - Rb * (1 - hr) * Math.cos(Math.min(span / 2, Math.PI)) * (span < TAU - .01 ? 1 : -1 / (1 - hr) * -1);
+  s.width = Math.ceil(half * 2) + 4; s.height = Math.ceil(Math.min(bot, Rb * 2)) + 4; s.ox = s.width / 2;
+  const g = s.getContext('2d'), u = Rb / Rrest; g.imageSmoothingQuality = 'high';
+  g.translate(s.ox, Rb + 2);
+  wedge(g, span, Rb, hr, 5 * u, 12 * u); g.fillStyle = '#1F1F22'; g.fill();
+  if (it.img) {
+    g.save(); g.clip(); const f = fit(it, Rb, hr);
+    if (f.w < f.cw - 1) g.drawImage(it.blur, 8, 40, 74, 74 * Math.min(1, s.height / s.width), -s.ox, -Rb - 2, s.width, s.height);
+    g.drawImage(it.img, -f.w / 2, f.y, f.w, f.h); g.restore();
+  }
+  return s;
+}
+
+/* ================= Прокрут ================= */
+let spin = null, cur = null, drag = null, winner = false, series = false;
+const speed = () => { // оборотов в секунду
+  if (!spin) return Math.abs(rotS.v);
+  const { t, ta, T, k, w0 } = spin; return t < 0 ? 0 : t < ta ? w0 * t / ta : w0 * Math.pow(1 - clamp((t - ta) / (T - ta)), k - 1);
+};
+function angleAt(s) { // разгон, затем долгое трение; путь известен заранее, поэтому остановка честная
+  const { from, w0, ta, T, k } = s, t = clamp(s.t, 0, T);
+  return t < ta ? from + w0 * t * t / 2 / ta : from + w0 * ta / 2 + w0 * (T - ta) / k * (1 - Math.pow(1 - (t - ta) / (T - ta), k));
+}
+function run(it, offset, T, turns, close, done) {
+  let acc = 0; for (const x of items) { if (x === it) break; acc += x.w; }
+  const from = rotS.x, target = -(acc + it.w * offset) / tot, path = turns + (((target - from) % 1) + 1) % 1, ta = Math.min(.9, T * .16), k = 4;
+  spin = { it, from, path, T, ta, k, w0: path / (ta / 2 + (T - ta) / k), t0: performance.now(), t: 0, close, done };
+  wake();
+}
+const draw1 = () => { let x = Math.random() * tot; for (const i of items) if ((x -= i.w) < 0) return i; return items.at(-1); };
+
+function go(forced) {
+  if (series) return stop();
+  if (spin || count || cardS.t || gamesS.t) return;
+  if (items.filter(i => i.t).length < 2) return toast('Нужно хотя бы два фильма');
+  closeAll();
+  if (delay) return countdown(delay, forced);
+  mode === 'elimination' ? elimStart() : start(forced);
+}
+let count = null;
+function countdown(n, forced) {
+  const tick = () => { if (!n) { count = null; $('#go').textContent = 'Крутить'; return mode === 'elimination' ? elimStart() : start(forced); } $('#go').textContent = n--; count = setTimeout(tick, 1000); };
+  tick();
+}
+function start(forced) {
+  const it = forced || draw1();
+  $('#live').innerHTML = `Крутит ${esc(P[me].name)}`; chat(1100);
+  out.to(1); lamp.to(1); title.to(0);
+  run(it, .12 + Math.random() * .76, 8, 6, 1, () => setTimeout(() => win(it), 620));
+}
+/* На выбывание: чем меньше осталось, тем медленнее прокрут и ближе камера */
+function elimStart() { series = true; goLabel(); out.to(1); lamp.to(1); title.to(0); elimNext(); }
+function elimNext() {
+  const left = items.filter(i => i.t > 0), n = left.length;
+  $('#live').innerHTML = `Осталось<strong class="num">${n}</strong>`;
+  if (n === 1) { series = false; goLabel(); return run(left[0], .5, 3.4, 2, 1.16, () => setTimeout(() => win(left[0]), 620)); }
+  const [T, turns, pause] = n > 20 ? [1.5, 1, 260] : n > 10 ? [2.2, 2, 420] : n > 5 ? [3.4, 3, 700] : n > 3 ? [5, 4, 900] : [7, 5, 1100];
+  const it = draw1(); title.to(0);
+  run(it, .15 + Math.random() * .7, T, turns, n > 20 ? 0 : n > 10 ? .25 : n > 5 ? .6 : .9, () => {
+    it.dead = true; rotS.set(rotS.x); wake(); showNow(it.f, 0, true);
+    setTimeout(() => { it.f.ko = true; weigh(); measure(); draws(); if (series) toEnd ? setTimeout(elimNext, 420) : pauseSeries(); else calmDown(); }, pause);
+  });
+}
+function pauseSeries() { series = false; goLabel(); calmDown(); }
+function stop() { series = false; goLabel(); if (!spin) calmDown(); }
+function calmDown() { goLabel(); out.to(0); lamp.to(0); title.to(1); settle(); }
+function goLabel() { const b = $('#go'); b.textContent = series ? 'Стоп' : films.some(f => f.ko) ? 'Дальше' : 'Крутить'; b.classList.toggle('stop', series); }
+
+function win(it) {
+  winner = true; lamp.to(0);
+  openCard(it.f, { it }, 'win');
+  burst('🎉');
+}
+
+/* ================= Кадр ================= */
+function frame(now) {
+  const dt = Math.min(.034, Math.max(.001, (now - last) / 1000)); last = now;
+  let active = false;
+  if (spin) {
+    spin.t = (now - spin.t0) / 1000; rotS.x = rotS.t = angleAt(spin); rotS.v = 0; active = true;
+    const om = speed(), flow = clamp(VW * 1.05, 860, 1700), far = calm ? Rrest : Rwide, near = calm ? Rrest : spin.close ? lerp(Rwide, Rrest * 1.16, Math.min(1, spin.close)) : Rwide;
+    // камера держит постоянной скорость постеров на экране: v = ω·R
+    cam.to(Math.log(spin.t < spin.ta || !spin.close ? far : clamp(flow / (TAU * om + 1e-6), far, near)), spin.t < spin.ta ? .95 : .5);
+    if (spin.t >= spin.T) { const s = spin; spin = null; rotS.set(rotS.x % 1); s.done(); }
+  } else if (!winner && !series) cam.to(Math.log(cardS.t ? Rrest * .86 : Rrest), .75);
+  for (const s of springs) { if (s.on) { s.step(dt); active = true; } }
+
+  // веса перетекают; то, что под стрелкой, при этом остаётся под стрелкой
+  const before = under(); let moved = false;
+  for (const i of items) if (i.w !== i.t) { i.w += (i.t - i.w) * (1 - Math.exp(-dt * 7)); if (Math.abs(i.t - i.w) < 2e-5) i.w = i.t; moved = active = true; }
+  tot = items.reduce((s, i) => s + i.w, 0) || 1;
+  if (moved && !spin && before) { let acc = 0; for (const x of items) { if (x === before.it) break; acc += x.w; } rotS.x = -(acc + before.k * before.it.w) / tot + Math.round(rotS.x + (acc + before.k * before.it.w) / tot); if (!rotS.v) rotS.t = rotS.x; }
+  for (let i = items.length - 1; i >= 0; i--) if (!items[i].t && items[i].w < 2e-5) { items.splice(i, 1); if (!spin && !series) settle(); }
+
+  let u = under()?.it || null;
+  if (u && !u.t && !spin && !series) u = items.slice(items.indexOf(u)).find(i => i.t) || items.find(i => i.t) || null; // уходящий сектор уже не считается
+  if (u !== cur) { const back = rotS.x < (frame.r || 0); if (cur && u && !cardS.t) needle.v += (back ? -1 : 1) * Math.min(14, 5 + speed() * 14); cur = u; showNow(u?.f, back ? -1 : 1); }
+  frame.r = rotS.x;
+  if (paint(dt)) active = true;
+  hud();
+  if (active || drag) requestAnimationFrame(frame); else running = false;
+}
+function under() {
+  if (!items.length) return null;
+  let p = ((-rotS.x % 1) + 1) % 1 * tot;
+  for (const it of items) { if (p < it.w) return { it, k: it.w ? p / it.w : .5 }; p -= it.w; }
+  return { it: items.at(-1), k: 1 };
+}
+
+let R = 400, fx = 0, wy = 0, stageX = 0;
+function paint(dt) {
+  let busy = false; const p = cardS.x, gp = gamesS.x, hr = hrS.x;
+  R = Math.exp(cam.x);
+  wy = p * (phone ? VH * .84 : VH * .585) + gp * VH * .95;
+  stageX = phone ? 0 : (M.player.p.x * Math.min(416, VW * .3) - M.films.p.x * Math.min(456, VW * .34)) / 2;
+  fx = VW / 2 + stageX;
+  const cy = py + wy + R, om = speed(), g = cx, moving = spin || series;
+  const foc = spin ? sm(.5, .06, om) * (spin.close ? 1 : .6) : 1;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalAlpha = 1; g.fillStyle = '#08080A'; g.fillRect(0, 0, VW, VH);
+  if (!items.length) { wedgeEmpty(g, cy); return false; }
+  // диск
+  const rim = clamp(R * .012, 4, 12);
+  g.beginPath(); g.arc(fx, cy, R + rim, 0, TAU); g.fillStyle = '#0E0E11'; g.fill();
+  const lg = g.createLinearGradient(0, py + wy, 0, py + wy + Math.min(R * 1.4, VH)); lg.addColorStop(0, 'rgba(255,255,255,.2)'); lg.addColorStop(1, 'rgba(255,255,255,.03)');
+  g.strokeStyle = lg; g.lineWidth = 1; g.stroke();
+  // свет
+  const near = (rate, a, b) => { const v = a + (b - a) * (1 - Math.exp(-dt * rate)); if (Math.abs(v - b) < .004) return b; busy = true; return v; };
+  g.globalCompositeOperation = 'lighter';
+  for (const it of items) {
+    it.g = near(5, it.g, it === cur ? (p > .5 && winner ? .62 : .3) * foc * (1 - gp) : 0);
+    if (it.g > .004 && it.glow) { const w = Math.max(VW * 1.25, 900), h = w * .8, x = fx - (phone ? 0 : 240 * clamp(p)), y = lerp(py + hr * R * .55, VH * .36, clamp(p)); g.globalAlpha = it.g; g.drawImage(it.glow, x - w / 2, y - h / 2, w, h); }
+  }
+  g.globalCompositeOperation = 'source-over';
+  // постеры
+  g.imageSmoothingQuality = 'medium';
+  const Hs = hr * R; let acc = 0, hero = null;
+  for (const it of items) {
+    const mid = (acc + it.w / 2) / tot + rotS.x; acc += it.w;
+    if (it.w < 1e-5) continue;
+    let a = ((mid % 1) + 1) % 1; if (a > .5) a -= 1; a *= TAU;
+    const span = it.w / tot * TAU, rad = Math.max(R * Math.sin(Math.min(span, Math.PI) / 2), Hs) * 1.1 + 40, tx = fx + Math.sin(a) * (R - Hs / 2), ty = cy - Math.cos(a) * (R - Hs / 2);
+    const side = clamp((Math.abs(tx - fx) - R * Math.sin(Math.min(span, 1.5) / 2)) / (VW * .55));
+    const dim = (1 - p * (winner ? .72 : .6)) * lerp(1, it === cur ? 1 : lerp(.62, .28, side), foc * (1 - .5 * clamp(p)));
+    it.a = near(it.a ? 9 : 5, it.a, dim); it.z = near(12, it.z, it === cur && !moving ? foc * (1 - clamp(p * 3)) : 0);
+    if (it.dead) it.fall = near(6, it.fall, 1);
+    if (span < 3 && (tx + rad < 0 || tx - rad > VW || ty + rad < 0 || ty - rad > VH)) continue;
+    if (it === cur) { hero = [it, a, span]; continue; }
+    tileAt(g, it, a, span, cy, Hs);
+  }
+  if (hero) tileAt(g, ...hero, cy, Hs);
+  pointer(g);
+  return busy;
+}
+function tileAt(g, it, a, span, cy, Hs) {
+  g.save(); g.translate(fx, cy); g.rotate(a);
+  if (it.hole || it.dead) { wedge(g, span, R, hrS.x, 5 * R / Rrest, 12 * R / Rrest); g.fillStyle = 'rgb(0 0 0/.42)'; g.fill(); }
+  if (!it.hole) {
+    const s = tile(it, Hs * dpr < 130 * dpr), z = 1 + .045 * it.z;
+    if (it.z > .02) { const w = 2 * R * Math.sin(Math.min(span, 1.5) / 2) * 1.78, h = Hs * 1.78; g.globalAlpha = .8 * it.z; g.drawImage(shadow, -w / 2, -R + Hs * .55 - h / 2, w, h); }
+    g.globalAlpha = clamp(it.a * (1 - it.fall * 1.5)); g.translate(0, -R + it.fall * Hs * .3); g.scale(z * R / s.Rb * (1 - .12 * it.fall), z * R / s.Rb * (1 - .12 * it.fall)); g.drawImage(s, -s.ox, -2);
+  }
+  g.restore();
+}
+const shadow = document.createElement('canvas'); shadow.width = shadow.height = 128;
+{ const g = shadow.getContext('2d'); g.filter = 'blur(12px)'; g.fillStyle = '#000'; g.fillRect(28, 28, 72, 72); }
+function pointer(g) {
+  const o = 1 - clamp(cardS.x * 2.5) - gamesS.x; if (o <= 0) return;
+  g.save(); g.globalAlpha = o; g.translate(fx, py - 26 - 20 * (1 - o) + wy * .1); g.rotate(needle.x * .5);
+  g.shadowColor = 'rgb(0 0 0/.55)'; g.shadowBlur = 14 * dpr; g.shadowOffsetY = 4 * dpr;
+  g.beginPath(); g.moveTo(-13, 1); g.quadraticCurveTo(-14, -8, -5, -8); g.lineTo(5, -8); g.quadraticCurveTo(14, -8, 13, 1); g.quadraticCurveTo(12, 8, 3.4, 34); g.quadraticCurveTo(0, 41, -3.4, 34); g.quadraticCurveTo(-12, 8, -13, 1); g.closePath();
+  const l = lamp.x; g.fillStyle = `rgb(255 ${lerp(255, 81, l) | 0} ${lerp(255, 70, l) | 0})`; g.fill(); g.restore();
+}
+function wedgeEmpty(g, cy) {
+  g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1.5; g.beginPath(); g.arc(fx, cy, R, 0, TAU); g.stroke();
+  g.beginPath(); g.arc(fx, cy, R * .78, 0, TAU); g.stroke(); pointer(g);
+}
+
+/* Всё, что лежит поверх мира, ставится по той же камере */
+const HUD = [['#head', 0, -1], ['#who', 0, -1], ['#rate', 0, -1], ['#dockL', 0, 1], ['#dockR', 0, 1]].map(([s, x, y]) => [$(s), x, y]);
+const elNow = $('#now'), elLive = $('#live'), elActs = $('#acts'), elCard = $('#card'), elPo = $('#card .po');
+let nowW = 400, nowH = 90;
+function hud() {
+  const p = clamp(cardS.x, 0, 1.2), o = out.x, gp = gamesS.x, hr = hrS.x, Rin = R * (1 - hr), top = py + gp * VH * .95;
+  // подпись: под постером в крупном плане, в центре кольца — в общем
+  const wide = 1 - sm(Rwide * 1.02, Math.min(Rrest, Rwide * 2.6), R), drop = phone ? 28 : 84, room = Math.sqrt(Rin * Rin - Math.max(0, Rin - drop) ** 2); // сколько места между нижними краями соседних постеров
+  const s = Math.min(1, lerp(phone ? 1 : 2 * room / nowW, Rin * 1.72 / nowW, wide));
+  const half = Math.min(nowW * s / 2, Rin * .95), sag = Rin - Math.sqrt(Rin * Rin - half * half), rest = top + hr * R * 1.045 + (phone ? 20 : 28) + Math.min(sag, drop);
+  const y = lerp(rest, top + R - nowH * s / 2, wide);
+  const t = title.x * (1 - sm(.02, .16, p)) * (1 - clamp(gp * 2));
+  put(elNow, stageX, y, s, t * (1 - .75 * clamp(M.mode.p.x)));
+  elLive.style.transform = `translate(${stageX}px,${top + Math.min(R, VH * .5) - elLive.offsetHeight / 2}px)`; elLive.style.opacity = o * (1 - title.x) * wide * (1 - clamp(p * 3));
+  const stopIt = series ? 1 : 0, ay = lerp(VH - (phone ? 264 : 200) + (series ? 24 : 0), top + R + (phone ? 64 : 104), series ? wide : 0);
+  put(elActs, stageX, ay + (stopIt ? 0 : o * 24), 1 - .06 * (stopIt ? 0 : o), (1 - (stopIt ? 0 : clamp(o * 1.6))) * (1 - clamp(p * 3)) * (1 - clamp(gp * 3)));
+  elActs.classList.toggle('solo', series);
+  const back = Math.max(o * (1 - p * .0), 0);
+  for (const [el, dx, dy] of HUD) {
+    const only = el.id === 'rate' ? clamp(p * 6 + gp * 2 + M.player.p.x * (VW < 1100 || VH < 1000 ? 2 : 0) + M.films.p.x * (VW < 1700 ? 2 : 0)) : 0, k = clamp(1 - back * .72) * (1 - only);
+    el.style.transform = `translate(${dx * 20 * back - only * 16}px,${dy * 12 * back}px)`; el.style.opacity = el.matches(':hover,:focus-within') ? 1 - only : k; el.style.visibility = k < .02 ? 'hidden' : '';
+  }
+  for (const m of Object.values(M)) m.apply();
+  card(p);
+  const gm = $('#games'); if (!gm.hidden) { gm.style.opacity = sm(.25, .9, gp); gm.style.transform = `translateY(${(1 - gp) * 120}px)`; if (!gamesS.t && gp < .01) gm.hidden = true; }
+}
+function put(el, x, y, s, o) { el.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) scale(${s.toFixed(4)})`; el.style.opacity = clamp(o).toFixed(3); el.style.visibility = o < .02 ? 'hidden' : ''; el.inert = o < .5; }
+
+function showNow(f, dir = 0, dead) {
+  const h = $('#now h1'), m = $('#now .meta');
+  if (!f) { h.textContent = items.length ? '' : 'Колесо пустое'; m.innerHTML = ''; }
+  else {
+    h.textContent = f.title;
+    m.innerHTML = dead ? 'Выбывает' : `<span>${esc(P[f.by]?.name || '')}</span><span>${f.year}</span><span>${mins(f.runtime)}</span><b class="num">${pct(f.share)}</b>`;
+    const v = $('#voteNow'); v.classList.toggle('me', f.votes.includes(me)); v.querySelector('i').textContent = f.votes.length || '';
+  }
+  h.style.opacity = dead ? .5 : '';
+  nowW = Math.max(120, h.offsetWidth); nowH = elNow.offsetHeight;
+  if (spin && !dead) { const dwell = (cur ? cur.w / tot : 1) / (speed() + 1e-6); title.to(dwell > .13 ? 1 : 0); if (dwell < .3) return; }
+  // новое название приходит с той же стороны, что и постер
+  if (dir && !calm) h.animate([{ opacity: 0, transform: `translateX(${-dir * 18}px)` }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+}
+
+/* ================= Листать колесо рукой ================= */
+const centerOf = it => { let acc = 0; for (const x of items) { if (x === it) break; acc += x.w; } return -(acc + it.w / 2) / tot; };
+const nearest = (t, x) => t + Math.round(x - t);
+function turnTo(it, r = .7) { rotS.to(nearest(centerOf(it), rotS.x), r, 0); }
+function settle() { const u = under(); if (u) turnTo(u.it, .5); }
+function step(d) { if (spin || !items.length) return; const at = items.findIndex(i => Math.abs(((centerOf(i) - rotS.t) % 1 + 1.5) % 1 - .5) < 1e-4); const it = items[((at < 0 ? items.indexOf(cur) : at) + d + items.length) % items.length]; rotS.to(rotS.t + ((centerOf(it) - rotS.t) % 1 + (d > 0 ? -1 : 1)) % 1, .42, 0); }
+const free = () => !spin && !series && !gamesS.t;
+cv.addEventListener('pointerdown', e => {
+  if (!free()) return; cv.setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, x0: e.clientX, r0: rotS.x, moved: false, v: 0, t: e.timeStamp }; if (!cardS.t) rotS.set(rotS.x);
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag || cardS.t) return;
+  if (!drag.moved && Math.abs(e.clientX - drag.x0) < 6) return;
+  drag.moved = true; cv.classList.add('drag');
+  const d = (e.clientX - drag.x) / (TAU * R), dt = Math.max(1, e.timeStamp - drag.t) / 1000; drag.v = lerp(drag.v, d / dt, .4); drag.x = e.clientX; drag.t = e.timeStamp;
+  rotS.x += d; rotS.t = rotS.x; rotS.v = 0; wake();
+});
+const drop = e => {
+  if (!drag) return; const d = drag; drag = null; cv.classList.remove('drag');
+  if (cardS.t) return closeCard();
+  if (!d.moved) { const it = hit(e.clientX, e.clientY); if (!it) { if (phone) closeAll(); return settle(); } return it === cur ? openCard(it.f, { it }) : turnTo(it); }
+  const v = e.timeStamp - d.t > 80 ? 0 : d.v, aim = rotS.x + v * .22, keep = rotS.x; rotS.x = aim; const u = under(); rotS.x = keep;
+  rotS.to(nearest(centerOf(u.it), aim), .6, 0); rotS.v = v;
+};
+cv.addEventListener('pointerup', drop); cv.addEventListener('pointercancel', drop);
+function hit(x, y) {
+  const dx = x - fx, dy = y - (py + wy + R), r = Math.hypot(dx, dy); if (r > R + 20 || r < R * (1 - hrS.x) - 12) return null;
+  const keep = rotS.x; rotS.x -= Math.atan2(dx, -dy) / TAU; const u = under(); rotS.x = keep; return u?.it;
+}
+let wheelT;
+cv.addEventListener('wheel', e => {
+  e.preventDefault(); if (!free() || cardS.t) return;
+  const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  if (Math.abs(d) >= 100 && Number.isInteger(d)) return step(Math.sign(d)); // колёсико мыши — по одному фильму
+  rotS.set(rotS.x - d / (TAU * R)); clearTimeout(wheelT); wheelT = setTimeout(settle, 120);
+}, { passive: false });
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') { const open = Object.values(M).filter(m => m.isOpen).at(-1); return open ? open.close() : cardS.t ? closeCard() : series && stop(); }
+  if (e.target.matches('input,button,[role=button]')) return;
+  if (e.code === 'Space') { e.preventDefault(); go(); }
+  if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1);
+  if (e.key === 'Enter' && cur && free() && !cardS.t) openCard(cur.f, { it: cur });
+});
+
+/* ================= Поверхность вырастает из своей кнопки ================= */
+const M = {};
+class Morph {
+  constructor(sel, btn, o = {}) { this.el = $(sel); this.btn = btn; this.o = o; this.p = new Sp(0, .46, .1); btn.setAttribute('aria-expanded', 'false'); }
+  show(on) { if (this.o.stay) { this.el.hidden = false; this.el.style.visibility = on ? '' : 'hidden'; this.el.inert = !on; } else this.el.hidden = !on; this.on = on; if (on && calm) this.el.animate([{ opacity: 0 }, { opacity: 1 }], 180); }
+  open() {
+    if (this.isOpen || spin) return;
+    for (const m of Object.values(M)) if (m !== this && m.isOpen && (phone || !m.o.stay || (this.o.stay && VW < 1700))) m.close();
+    this.isOpen = true; this.o.fill?.(); this.show(true); this.btn.setAttribute('aria-expanded', 'true'); this.rects(); this.p.to(1); this.o.focus && !phone && setTimeout(() => $(this.o.focus)?.focus(), 60);
+  }
+  close() { if (!this.isOpen) return; this.isOpen = false; this.rects(); this.btn.setAttribute('aria-expanded', 'false'); this.p.to(0, .4, 0); if (this.el.contains(document.activeElement)) document.activeElement.blur(); }
+  rects() {
+    const h = this.btn.closest('.hud'), keep = h?.style.transform; if (h) h.style.transform = 'none';
+    const a = this.btn.getBoundingClientRect(), b = this.el.getBoundingClientRect(); this.ins = [a.top - b.top, b.right - a.right, b.bottom - a.bottom, a.left - b.left];
+    this.ra = parseFloat(getComputedStyle(this.btn).borderRadius) || 0; if (this.ra > a.height / 2 || getComputedStyle(this.btn).borderRadius.includes('%')) this.ra = a.height / 2;
+    this.rb = this.o.r || 28;
+    this.sh = (this.o.shared || []).map(([x, y]) => { const s = $(x, this.btn), d = $(y, this.el); d.style.transform = d.style.clipPath = ''; return [d, s.getBoundingClientRect(), d.getBoundingClientRect(), parseFloat(getComputedStyle(s).borderRadius) || 0, parseFloat(getComputedStyle(d).borderRadius) || 0]; });
+    if (h) h.style.transform = keep;
+  }
+  apply() {
+    const p = this.p.x, el = this.el; if (!this.on) return;
+    if (!this.isOpen && p < .006) { this.show(false); this.p.set(0); this.btn.style.opacity = ''; return; }
+    const q = 1 - p; el.style.setProperty('--p', p.toFixed(4)); el.style.opacity = clamp(p * 9).toFixed(3); this.btn.style.opacity = p > .12 ? 0 : 1;
+    el.style.clipPath = p === 1 ? `inset(0 round ${this.rb}px)` : `inset(${this.ins.map(v => (v * q).toFixed(1) + 'px').join(' ')} round ${lerp(this.ra, this.rb, clamp(p)).toFixed(1)}px)`;
+    for (const [d, a, b, r0, r1] of this.sh) {
+      const w = lerp(a.width, b.width, p), h = lerp(a.height, b.height, p), s = Math.max(w / b.width, h / b.height), x = lerp(a.left + a.width / 2, b.left + b.width / 2, p), y = lerp(a.top + a.height / 2, b.top + b.height / 2, p);
+      d.style.transformOrigin = '50% 50%'; d.style.transform = p === 1 ? '' : `translate(${x - b.left - b.width / 2}px,${y - b.top - b.height / 2}px) scale(${s})`;
+      d.style.clipPath = p === 1 ? '' : `inset(${(b.height - h / s) / 2}px ${(b.width - w / s) / 2}px round ${lerp(r0, r1, clamp(p)) / s}px)`;
+    }
+  }
+}
+const closeAll = () => Object.values(M).forEach(m => m.close());
+addEventListener('pointerdown', e => { for (const m of Object.values(M)) if (m.isOpen && !m.o.stay && !m.el.contains(e.target) && !m.btn.contains(e.target)) m.close(); }, true);
+addEventListener('click', e => { const b = e.target.closest('[data-close]'); if (b) Object.values(M).find(m => m.el.contains(b))?.close(); });
+
+/* ================= Карточка фильма ================= */
+let C = null;
+function openCard(f, src, kind = '') {
+  if (winner && kind !== 'win') { closeCard(); return void setTimeout(() => openCard(f, src.el?.isConnected ? src : { it: items.find(i => i.f === f) || cur }, kind), 520); }
+  if (C && cardS.t && C.f === f) return;
+  if (C) { C.on && (C.on.hole = false); C.src.el && (C.src.el.style.visibility = ''); }
+  const again = cardS.x > .5; C = { f, src, kind };
+  if (phone) closeAll();
+  $('#rate').inert = true;
+  const on = items.find(i => i.f === f && i.t);
+  elPo.src = f.poster; elPo.alt = '';
+  $('#card .in').innerHTML = cardHtml(f, kind, on); elCard.hidden = $('#shut').hidden = false; elCard.classList.add('on'); document.body.classList.toggle('reading', kind !== 'win');
+  elPo.style.transform = elPo.style.clipPath = ''; $('#card h2').style.transform = '';
+  const base = VW / 2 + stageX, b = elPo.getBoundingClientRect(), h = $('#card h2').getBoundingClientRect(), n = $('#now h1').getBoundingClientRect(), fs = e => parseFloat(getComputedStyle(e).fontSize);
+  C.to = { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height };
+  C.h = src.it ? { x: n.left - h.left - stageX, y: n.top - h.top, s: fs($('#now h1')) / fs($('#card h2')) } : null;
+  if (src.el) { const a = src.el.getBoundingClientRect(); C.from = { x: a.left + a.width / 2, y: a.top + a.height / 2, w: a.width, a: 0 }; src.el.style.visibility = 'hidden'; }
+  if (src.it) src.it.hole = true; else if (on) { on.hole = true; on.a = 0; turnTo(on, .9); } // постер один: из колеса он тоже вынут
+  C.on = on || src.it;
+  out.to(0, kind === 'win' ? .9 : .55);
+  if (calm) elCard.animate([{ opacity: 0 }, { opacity: 1 }], 180);
+  if (again) cardS.set(.0); cardS.to(1, .56, .1);
+}
+function closeCard() {
+  if (!cardS.t) return;
+  const f = C.f, was = winner; winner = false; elCard.classList.remove('on'); document.body.classList.remove('reading'); $('#rate').inert = false;
+  if (was) { // выпавший фильм уходит с колеса в строку «оцените», кольцо смыкается
+    past.unshift({ title: f.title, poster: f.poster, by: f.by, at: Date.now(), avg: null, year: f.year, runtime: f.runtime, genres: f.genres }); rateChip();
+    films.forEach(x => x.ko = false); items.forEach(i => { if (i.f !== f) { i.dead = false; i.fall = 0; } });
+    f.state = 'seen'; C.keep = C.src.it; const own = $('#rate').hidden, im = own ? $('#filmsBtn svg') : $('#rate img'), hd = own ? $('#dockR') : $('#rate'); const t = hd.style.transform; hd.style.transform = 'none'; const a = im.getBoundingClientRect(); hd.style.transform = t;
+    C.from = { x: a.left + a.width / 2, y: a.top + a.height / 2, w: a.width, a: 0 }; C.src = { el: im }; im.style.visibility = 'hidden'; C.h = null;
+    weigh(); measure(); goLabel(); draws(); if (bet?.f === f) { coins += Math.round(bet.n * bet.k); toast(`Ставка сыграла: +${Math.round(bet.n * bet.k)}`); } bet = null;
+  } else if (C.src.el && !C.src.el.isConnected) C.src = { it: items.find(i => i.f === f) || cur };
+  else if (C.src.el) { const a = C.src.el.getBoundingClientRect(); C.from = { x: a.left + a.width / 2, y: a.top + a.height / 2, w: a.width, a: 0 }; }
+  out.to(0); title.to(1); lamp.to(0); cardS.to(0, .5, 0);
+}
+function card(p) {
+  if (!C) return;
+  if (!cardS.t && p < .004) { C.on && (C.on.hole = false); C.src.el && (C.src.el.style.visibility = ''); C = null; elCard.hidden = $('#shut').hidden = true; settle(); cardS.set(0); return; }
+  const { to, src } = C, q = 1 - p; let a = C.from, clip = '';
+  if (src.it) { // место постера в секторе — по живой камере, чтобы и вылет, и возврат попадали точно
+    const it = src.it, hr = hrS.x, f = fit(it, R, hr), span = it.w / tot * TAU; let acc = 0; for (const x of items) { if (x === it) break; acc += x.w; }
+    let an = (((acc + it.w / 2) / tot + rotS.x) % 1 + 1) % 1; if (an > .5) an -= 1; an *= TAU;
+    const r = -(f.y + f.h / 2); a = { x: fx + Math.sin(an) * r, y: py + R - Math.cos(an) * r, w: f.w, a: an };
+    const Ri = R * (1 - hr), tp = clamp((-R - f.y) / f.h), bt = clamp((-Ri * Math.cos(Math.min(span / 2, 1.2)) - f.y) / f.h), ht = Math.min(.5, R * Math.sin(Math.min(span, Math.PI) / 2) / f.w), hb = Math.min(.5, Ri * Math.sin(Math.min(span, Math.PI) / 2) / f.w), L = (u, v) => (lerp(u, v, clamp(p * 1.25)) * 100).toFixed(2) + '%';
+    clip = p > .8 ? '' : `polygon(${L(.5 - ht, 0)} ${L(tp, 0)},${L(.5 + ht, 1)} ${L(tp, 0)},${L(.5 + hb, 1)} ${L(bt, 1)},${L(.5 - hb, 0)} ${L(bt, 1)})`;
+  }
+  const s = lerp(a.w / to.w, 1, p);
+  elCard.style.transform = `translateX(${stageX}px)`; $('#shut').style.transform = `translateX(${stageX}px)`; $('#shut').style.opacity = sm(.5, 1, p);
+  elPo.style.transformOrigin = '50% 50%'; elPo.style.transform = p === 1 ? '' : `translate(${(a.x - to.x - stageX) * q}px,${(a.y - to.y) * q}px) rotate(${a.a * q}rad) scale(${s})`;
+  elPo.style.clipPath = clip; elPo.style.borderRadius = lerp((src.it ? 12 : 6) / s, 20, clamp(p)) + 'px';
+  const h = $('#card h2'), rest = $$('#card .in > :not(h2)');
+  if (C.h) { h.style.transform = p === 1 ? '' : `translate(${C.h.x * q}px,${C.h.y * q}px) scale(${lerp(C.h.s, 1, p)})`; h.style.opacity = sm(0, .14, p); } else { h.style.opacity = sm(.7, .97, p); h.style.transform = `translateX(${q * 32}px)`; }
+  rest.forEach((e, i) => { const k = sm(.74 + i * .05, .96 + i * .01, p); e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * 16}px)`; });
+}
+const odds = f => clamp(Math.round(.9 / f.share * 10) / 10, 1.1, 5);
+function cardHtml(f, kind, on) {
+  const who = P[f.by]?.name || '', v = f.votes?.length || 0;
+  const meta = `<div class="meta"><span>${esc(who)}</span><span>${f.year || ''}</span><span>${mins(f.runtime)}</span><span>${esc((f.genres || []).join(', '))}</span></div>`;
+  const h = `<h2 class="${f.title.length < 17 ? 'short' : ''}">${esc(f.title)}</h2>`;
+  if (kind === 'win') return `<p class="meta" style="margin:0 0 12px">Сегодня смотрим</p>${h}${meta}<div class="do"><button class="pill white press" data-say="Открываем фильм">Смотреть</button><button class="pill press" data-say="Открываем трейлер">Трейлер</button></div>`;
+  if (kind === 'past') return `${h}${meta}<div class="do"><div class="meta" style="margin:0">${f.avg ? `Средняя оценка <b>${String(f.avg).replace('.', ',')}</b>` : 'Оценок пока нет'}</div></div>${scale(f.mine)}`;
+  if (!on) return `${h}${meta}<div class="do"><button class="pill press" data-say="Открываем фильм">Смотреть</button><button class="pill press" data-say="Открываем трейлер">Трейлер</button></div>`;
+  const mine = f.votes.includes(me);
+  return `${h}${meta}<div class="do"><button class="pill white press vote heart ${mine ? 'me' : ''}" data-vote="${f.id}">${icon('heart')}<span>${voteText(f)}</span></button><button class="pill press" data-say="Открываем фильм">Смотреть</button><button class="pill press" data-say="Открываем трейлер">Трейлер</button></div>
+  <div class="bet"><span class="bl">${betText(f)}</span><div class="chips">${[10, 25, 50, 100].map(n => `<button class="press num ${bet?.f === f && bet.n === n ? 'on' : ''}" data-bet="${n}">${n}</button>`).join('')}${f.by === me ? `<button class="press" data-rm style="background:none;color:var(--t2);margin-left:auto">Удалить</button>` : ''}</div></div>`;
+}
+const voteText = f => f.votes.includes(me) ? 'Голос отдан' : f.votes.length ? `Голос, уже ${f.votes.length}` : 'Отдать голос';
+const betText = f => `Шанс <b class="num" style="color:var(--t1)">${pct(f.share)}</b>. ` + (bet?.f === f ? `Выигрыш ${Math.round(bet.n * bet.k)} монет` : `Поставить монеты, вернётся ×${String(odds(f)).replace('.', ',')}`);
+const scale = mine => `<div class="scale" role="group" aria-label="Оценка">${Array.from({ length: 10 }, (_, i) => `<button class="num ${mine === i + 1 ? 'pick' : ''}" data-score="${i + 1}">${i + 1}</button>`).join('')}</div>`;
+$('#card').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !C) return; const f = C.f;
+  if (b.dataset.vote) vote(f);
+  if (b.dataset.say) toast(b.dataset.say);
+  if (b.dataset.bet) { const n = +b.dataset.bet; if (bet) coins += bet.n; bet = bet?.f === f && bet.n === n ? null : { f, n, k: odds(f) }; if (bet) coins -= n; $$('.chips [data-bet]').forEach(x => x.classList.toggle('on', x === b && !!bet)); $('.bet .bl').innerHTML = betText(f); }
+  if ('rm' in b.dataset) { closeCard(); films = films.filter(x => x !== f); const it = items.find(i => i.f === f); if (it) it.t = 0; weigh(); if (it) it.t = 0; measure(); draws(); toast('Фильм убран'); }
+  if (b.dataset.score) { score(f, +b.dataset.score); $$('.scale button', elCard).forEach(x => x.classList.toggle('pick', x === b)); }
+});
+$('#shut').onclick = closeCard;
+
+/* ================= Голос: сердце, доля в списке и сектор растут вместе ================= */
+function vote(f, el) {
+  if (spin || series) return;
+  const i = f.votes.indexOf(me);
+  if (i < 0 && !votesLeft) { (el || $('#voteNow')).animate([{ translate: '0' }, { translate: '-5px' }, { translate: '5px' }, { translate: '-3px' }, { translate: '0' }], 260); return toast('Голоса кончились, снимите один'); }
+  i < 0 ? (f.votes.push(me), votesLeft--) : (f.votes.splice(i, 1), votesLeft++);
+  weigh(); measure();
+  $$(`[data-vote="${f.id}"]`).concat(cur?.f === f ? [$('#voteNow')] : []).forEach(b => {
+    b.classList.toggle('me', i < 0); const n = $('i', b); if (n) n.textContent = f.votes.length || ''; const s = $('span', b); if (s) s.textContent = voteText(f);
+    if (!calm) $('svg', b).animate([{ transform: 'scale(1)' }, { transform: i < 0 ? 'scale(1.45)' : 'scale(.7)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'cubic-bezier(.3,1.5,.5,1)' });
+  });
+  shares(); if (cur) showNow(cur.f); const bl = $('.bet .bl'); if (bl && C) bl.innerHTML = betText(C.f);
+}
+$('#voteNow').onclick = () => cur && vote(cur.f);
+
+/* ================= Список фильмов ================= */
+const openG = new Set(); let tab = 'list';
+function draws() { $$('#filmsBtn .num, #tabs [data-t=list] .num').forEach(e => e.textContent = films.filter(onRing).length); $('#tabs [data-t=past] .num').textContent = past.length; if (M.films) list(); }
+function hearts() { const max = D.votesMax; $('#left').hidden = tab === 'past'; $('#left').innerHTML = Array.from({ length: max }, (_, i) => `<svg class="${i < votesLeft ? 'on' : ''}"><use href="#i-heart"/></svg>`).join('') + `<span>${votesLeft ? `${plural(votesLeft, 'Остался', 'Осталось', 'Осталось')} ${votesLeft} ${plural(votesLeft, 'голос', 'голоса', 'голосов')}` : 'Все голоса отданы'}</span>`; }
+const row = f => `<div class="f ${onRing(f) ? '' : 'out'}" data-f="${f.id}" role="button" tabindex="0" aria-label="${esc(f.title)}"><img src="${f.poster}" alt="" loading="lazy"><div class="tx"><b>${esc(f.title)}</b><span>${f.year || ''}${f.state === 'seen' ? ', уже смотрели' : ''}</span></div>${onRing(f) ? `<button class="heart press ${f.votes.includes(me) ? 'me' : ''}" data-vote="${f.id}" aria-label="Голос"><i class="num">${f.votes.length || ''}</i>${icon('heart')}</button>` : ''}</div>`;
+function list() {
+  hearts(); const box = $('#list');
+  if (tab === 'past') return void (box.innerHTML = `<div class="res">${past.map((h, i) => `<div class="f" data-h="${i}" role="button" tabindex="0"><img src="${h.poster}" alt=""><div class="tx"><b>${esc(h.title)}</b><span>${esc(P[h.by]?.name || '')}</span></div><span class="end num">${h.avg ? String(h.avg).replace('.', ',') : ''}</span></div>`).join('')}</div>`);
+  const s = $('#add').value.trim().toLowerCase();
+  if (s) {
+    const have = new Set(films.map(f => f.title)), found = CATALOG.filter(c => !have.has(c.title) && c.title.toLowerCase().includes(s));
+    return void (box.innerHTML = `<div class="res">${found.map(c => `<div class="f" data-add="${c.id}" role="button" tabindex="0"><img src="${c.poster}" alt=""><div class="tx"><b>${esc(c.title)}</b><span>${c.year}</span></div><span class="end">${icon('plus')}</span></div>`).join('') || '<p class="none">Ничего не нашлось</p>'}</div>`);
+  }
+  const ppl = [...D.people].sort((a, b) => a.off - b.off);
+  box.innerHTML = ppl.map(p => { const fs = films.filter(f => f.by === p.id); return !fs.length ? '' : `<section class="g ${openG.has(p.id) ? 'open' : ''} ${p.off ? 'off' : ''}" data-p="${p.id}"><button class="gh" aria-expanded="${openG.has(p.id)}"><i class="av" style="--c:${p.color}">${p.name[0]}</i>${esc(p.name)}<span class="end num">${p.off ? 'Не участвует' : pct(fs.reduce((s, f) => s + f.share, 0))}</span>${icon('down')}</button><div class="rows">${fs.map(row).join('')}</div></section>`; }).join('');
+}
+function shares() { hearts(); $$('#list .g').forEach(g => { const p = P[g.dataset.p]; if (!p.off) $('.gh .end', g).textContent = pct(films.filter(f => f.by === p.id).reduce((s, f) => s + f.share, 0)); }); }
+// раскрытие: миниатюры сами становятся рядами, соседние люди раздвигаются той же пружиной
+function flip(els, change) {
+  const a = els.map(e => e.getBoundingClientRect()); change(); if (calm) return;
+  els.forEach((e, i) => { const b = e.getBoundingClientRect(), dx = a[i].left - b.left, dy = a[i].top - b.top, s = a[i].width / b.width; if (Math.abs(dx) + Math.abs(dy) < 1) return; e.getAnimations().forEach(x => x.id === 'flip' && x.cancel()); e.animate([{ transformOrigin: '0 0', transform: `translate(${dx}px,${dy}px) scale(${s})` }, { transformOrigin: '0 0', transform: 'none' }], { id: 'flip', duration: 560, easing: getComputedStyle(document.documentElement).getPropertyValue('--spring') }); });
+}
+$('#list').addEventListener('click', e => {
+  const v = e.target.closest('[data-vote]'); if (v) return vote(films.find(f => f.id === v.dataset.vote), v);
+  const gh = e.target.closest('.gh');
+  if (gh) {
+    const g = gh.parentElement, id = g.dataset.p, on = !openG.has(id); on ? openG.add(id) : openG.delete(id);
+    const after = []; for (let n = g.nextElementSibling; n; n = n.nextElementSibling) after.push(n);
+    flip([...$$('img', g), ...after], () => { g.classList.toggle('open', on); gh.setAttribute('aria-expanded', on); });
+    if (on && !calm) $$('.f .tx,.f .end,.f .heart', g).forEach((x, i) => x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 90 + Math.min(i, 24) * 8, fill: 'backwards' }));
+    return;
+  }
+  const a = e.target.closest('[data-add]'); if (a) return add(CATALOG.find(c => c.id === a.dataset.add), $('img', a));
+  const h = e.target.closest('[data-h]'); if (h) return openCard(past[h.dataset.h], { el: $('img', h) }, 'past');
+  const f = e.target.closest('[data-f]'); if (f) openCard(films.find(x => x.id === f.dataset.f), { el: $('img', f) });
+});
+$('#list').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button]')) { e.preventDefault(); e.target.click(); } });
+$('#add').addEventListener('input', list);
+$('#add').addEventListener('keydown', e => { if (e.key === 'Enter') $('#list [data-add]')?.click(); });
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.dataset.t === tab) return; const dir = b.dataset.t === 'past' ? 1 : -1; tab = b.dataset.t; $('#add').value = ''; seg($('#tabs'), b); list(); if (!calm) $('#list').animate([{ opacity: 0, transform: `translateX(${dir * 24}px)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
+function seg(s, b, still) { $$('button', s).forEach(x => x.classList.toggle('on', x === b)); const i = $('i', s); i.style.transition = still || calm ? 'none' : 'transform .45s var(--spring),width .45s var(--spring)'; i.style.width = b.offsetWidth + 'px'; i.style.transform = `translateX(${b.offsetLeft}px)`; }
+// новый фильм летит из ряда в колесо, кольцо раздвигается под него
+function add(c, img) {
+  const f = { ...c, votes: [], by: me }, a = img.getBoundingClientRect(); const at = cur ? films.indexOf(cur.f) + 1 : films.length; films.splice(at, 0, f); weigh(); measure();
+  const it = items.find(i => i.f === f); it.w = 1e-4; $('#add').value = ''; openG.add(me); draws(); if (phone) M.films.close();
+  const g = img.cloneNode(); Object.assign(g.style, { position: 'fixed', zIndex: 60, left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px', objectFit: 'cover', borderRadius: '6px' }); document.body.append(g);
+  setTimeout(() => turnTo(it, .8), 60);
+  const w = c0 * .9, x = VW / 2 + stageX - w / 2 - a.left, y = py - a.top; it.hole = true;
+  g.animate([{ transformOrigin: '0 0', transform: 'none' }, { transformOrigin: '0 0', transform: `translate(${x}px,${y}px) scale(${w / a.width})` }], { duration: calm ? 1 : 640, easing: 'cubic-bezier(.3,.7,.1,1)', fill: 'forwards' }).finished.then(() => { it.hole = false; it.a = 1; turnTo(it, .5); g.animate([{ opacity: 1 }, { opacity: 0 }], 160).finished.then(() => g.remove()); wake(); });
+}
+
+/* ================= Оценка последнего фильма ================= */
+function rateChip() { const h = past[0], b = $('#rate'); b.hidden = !h || h.mine || h.by === me; if (!b.hidden) b.innerHTML = `<img src="${h.poster}" alt=""><span>Оцените «${esc(h.title.length > 18 ? h.title.slice(0, 16) + '…' : h.title)}»</span>`; }
+function score(f, n) { f.mine = n; f.avg = f.avg ? Math.round((f.avg * 4 + n) / 5 * 10) / 10 : n; draws(); }
+$('#rating').addEventListener('pointerover', e => { const b = e.target.closest('[data-score]'); if (b) $$('.scale button', e.currentTarget).forEach(x => x.classList.toggle('lit', +x.dataset.score <= +b.dataset.score)); });
+$('#rating').addEventListener('click', e => {
+  const b = e.target.closest('[data-score]'); if (!b) return;
+  b.classList.add('pick'); const h = past[0]; score(h, +b.dataset.score);
+  setTimeout(() => { M.rate.close(); setTimeout(() => { const el = $('#rate'); el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-16px)' }], 220).finished.then(() => rateChip()); }, 300); }, 480);
+});
+
+/* ================= Музыка ================= */
+const track = { ...D.music, art: 'posters/841081.jpg' }, queue = [{ title: 'andy warhol', artist: 'Kai Angel', dur: 141 }, { title: 'Lemonade', artist: 'aespa', dur: 176 }, { title: 'Ворона', artist: '', dur: 132 }].slice(0, D.music.queue);
+let playing = true;
+const avatar = p => `<i class="av" style="--c:${p.color}" title="${esc(p.name)}">${p.name[0]}</i>`;
+function music() {
+  const m = $('#mini'), p = $('#player');
+  $$('.art', m).concat($$('.big', p)).forEach(i => { i.hidden = !track.art; if (track.art) i.src = track.art; });
+  $('b', m).textContent = $('h3', p).textContent = track.title; $('span span', m).textContent = track.artist; $('.cap p', p).innerHTML = avatar(D.people.find(x => x.name === track.by)) + `<span>${esc(track.artist || track.by)}</span>`;
+  $$('[data-m=toggle]').forEach(b => { $('use', b).setAttribute('href', playing ? '#i-pause' : '#i-play'); b.setAttribute('aria-label', playing ? 'Пауза' : 'Играть'); });
+  $('#queue').innerHTML = queue.map((t, i) => `<button class="row press" data-q="${i}"><span class="ph">${icon('note')}</span><span>${esc(t.title)}<small>${esc(t.artist) || 'Наши треки'}</small></span><span class="end num">${clock(t.dur)}</span></button>`).join(''); time();
+}
+function time() { const k = track.pos / track.dur; $$('#mini .line,.scrub i').forEach(i => i.style.transform = `scaleX(${k})`); const [a, b] = $$('.times span'); a.textContent = clock(track.pos); b.textContent = clock(track.dur); }
+setInterval(() => { if (playing) { track.pos++; if (track.pos >= track.dur) next(); time(); } }, 1000);
+function next(i = 0) { const t = queue.splice(i, 1)[0]; if (!t) return toast('Очередь пуста'); Object.assign(track, t, { pos: 0, art: '', by: P[me].name }); track.art = 'posters/841081.jpg'; music(); }
+addEventListener('click', e => { const b = e.target.closest('[data-m]'), r = e.target.closest('[data-q]'); if (r) return next(+r.dataset.q); if (!b) return; if (b.dataset.m === 'toggle') { playing = !playing; music(); } if (b.dataset.m === 'next') next(); if (b.dataset.m === 'restart') { track.pos = 0; time(); } });
+$('.scrub').addEventListener('click', e => { const r = e.currentTarget.getBoundingClientRect(); track.pos = Math.round((e.clientX - r.left) / r.width * track.dur); time(); });
+$('.vol input').addEventListener('input', e => e.target.style.setProperty('--v', e.target.value + '%'));
+$('#track').addEventListener('keydown', e => { const v = e.target.value.trim(); if (e.key === 'Enter' && v) { queue.push({ title: v, artist: P[me].name, dur: 200 }); e.target.value = ''; music(); $('#queue').lastElementChild.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } });
+
+/* ================= Реакции и чат: выходят из аватара автора ================= */
+const RX = ['👏', '🔥', '😂', '😍', '😮', '💀', '🎉', icon('crow')];
+$('#talk').innerHTML = RX.map((r, i) => `<button class="rx press mf" data-rx="${i}" aria-label="Реакция">${r}</button>`).join('') + `<input class="mf" placeholder="Написать всем" maxlength="200" aria-label="Сообщение всем">`;
+const face = id => { const e = $(`#faces [data-p="${id}"]`); return (e?.offsetParent ? e : $('#faces')).getBoundingClientRect(); };
+function fly(html, from, tx, ty, d = 0) {
+  if (calm) return; const e = document.createElement('div'); e.className = 'fly'; e.innerHTML = html; e.style.left = from.left + from.width / 2 - 22 + 'px'; e.style.top = from.top + from.height / 2 - 22 + 'px'; document.body.append(e);
+  const s = (Math.random() - .5) * 60;
+  e.animate([{ transform: 'scale(.3)', opacity: 0 }, { transform: `translate(${tx * .55 + s}px,${ty * .5}px) scale(1.15)`, opacity: 1, offset: .35 }, { transform: `translate(${tx + s}px,${ty}px) scale(.9)`, opacity: 0 }], { duration: 1700, delay: d, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' }).finished.then(() => e.remove());
+}
+const burst = r => ['gc2', 'gc4', 'gc5'].forEach((id, i) => fly(i === 1 ? '🔥' : r, face(id), -60 - i * 90, 180 + i * 40, 300 + i * 140));
+function say(id, text) {
+  const a = face(id), e = document.createElement('div'); e.className = 'say'; e.textContent = text; e.style.right = Math.max(16, VW - a.right) + 'px'; e.style.top = a.bottom + 10 + 'px'; document.body.append(e);
+  $$('.say').slice(0, -1).forEach(o => o.remove());
+  e.animate([{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: getComputedStyle(document.documentElement).getPropertyValue('--spring') });
+  setTimeout(() => e.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.6)' }], { duration: 200, fill: 'forwards' }).finished.then(() => e.remove()), 3600);
+}
+const chats = [...D.chat], chat = ms => { const c = chats.shift(); if (c) setTimeout(() => say(D.people.find(p => p.name === c.by).id, c.text), ms); };
+$('#talk').addEventListener('click', e => { const b = e.target.closest('[data-rx]'); if (b) fly(RX[b.dataset.rx], b.getBoundingClientRect(), VW / 2 + stageX - b.getBoundingClientRect().left, -VH * .5); });
+$('#talk input').addEventListener('keydown', e => { const v = e.target.value.trim(); if (e.key === 'Enter' && v) { say(me, v); e.target.value = ''; } });
+
+/* ================= Люди, меню, режим ================= */
+function people() {
+  $('#faces').innerHTML = D.people.filter(p => p.online).map(p => `<i class="av" data-p="${p.id}" style="--c:${p.color}">${p.name[0]}</i>`).join('');
+  $('#people').innerHTML = `<div class="mf">${D.people.map(p => `<button class="row press" role="switch" aria-checked="${!p.off}" data-off="${p.id}"><i class="av" style="--c:${p.color}">${p.name[0]}</i><span>${esc(p.name)}</span><span class="sw"></span></button>`).join('')}<button class="pill white press" style="width:100%;margin-top:12px" data-inv>Пригласить</button></div>`;
+}
+$('#people').addEventListener('click', e => {
+  if (e.target.closest('[data-inv]')) { navigator.clipboard?.writeText(location.href).catch(() => {}); M.people.close(); return toast('Ссылка скопирована'); }
+  const b = e.target.closest('[data-off]'); if (!b || spin || series) return; const p = P[b.dataset.off]; p.off = !p.off; b.setAttribute('aria-checked', !p.off);
+  films.forEach(f => { if (f.by === p.id && f.state === 'off') f.state = 'on'; }); weigh(); measure(); draws();
+});
+$('#menu').innerHTML = `<div class="mf"><button class="row press"><i class="av" style="--c:${P[me].color}">${P[me].name[0]}</i>${P[me].name}<span class="end num" id="coins"></span></button>${['Настройки', 'Итоги месяца', 'Караоке', 'Угадай мелодию', 'Что нового'].map(t => `<button class="row press">${t}</button>`).join('')}</div>`;
+$('#menu').addEventListener('click', e => { if (e.target.closest('.row')) M.menu.close(); });
+$('#mode').innerHTML = `<div class="mf"><div class="seg" id="modeSeg"><i></i><button data-v="normal" class="on">Обычный</button><button data-v="elimination">Выбывание</button></div><div class="fold"><div><button class="row press" role="switch" aria-checked="true" id="toEnd" style="padding:0 4px;margin-top:8px">До победителя<span class="sw"></span></button></div></div><div class="lab">Отсчёт, секунд</div><div class="seg num" id="delaySeg"><i></i>${[0, 3, 5, 10].map(n => `<button data-v="${n}" class="${n ? '' : 'on'}">${n || 'Нет'}</button>`).join('')}</div></div>`;
+$('#modeSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.v; seg($('#modeSeg'), b); $('#mode').classList.toggle('elim', mode === 'elimination'); $('#modeBtn').style.cssText = mode === 'elimination' ? 'background:rgb(255 255 255/.3)' : ''; if (mode === 'normal') { films.forEach(f => f.ko = false); items.forEach(i => { i.dead = false; i.fall = 0; }); weigh(); measure(); draws(); } goLabel(); });
+$('#delaySeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { delay = +b.dataset.v; seg($('#delaySeg'), b); } });
+$('#toEnd').onclick = e => { toEnd = !toEnd; e.currentTarget.setAttribute('aria-checked', toEnd); };
+let toastT;
+function toast(t) { const e = $('#toast'); e.textContent = t; clearTimeout(toastT); e.getAnimations().forEach(a => a.cancel()); e.animate([{ opacity: 0, transform: 'translateY(12px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.9,.2,1)', fill: 'forwards' }); toastT = setTimeout(() => e.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(8px)' }], { duration: 200, fill: 'forwards' }), 1900); }
+
+/* ================= Игры: камера опускает колесо, сетка поднимается на его место ================= */
+$('#games').innerHTML = `<div class="wrap"><div class="hd"><h1>Во что играем</h1><label class="inp">${icon('plus')}<input placeholder="Добавить игру" autocomplete="off"></label></div><div class="grid">${D.games.map((g, i) => `<article><div class="cv">${esc(g.title)}<img src="${g.poster}" alt="" onerror="this.remove()"></div><div class="gt"><div><b>${esc(g.title)}</b><span>${g.price || 'Добавил(а) ' + g.by}</span></div><button class="heart press" data-g="${i}" aria-label="Хочу играть"><i class="num">${g.wants}</i>${icon('heart')}</button></div></article>`).join('')}</div></div>`;
+$('#games').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (!b) return; const on = b.classList.toggle('me'), g = D.games[b.dataset.g]; $('i', b).textContent = g.wants + on; });
+$('#head').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b || spin || series) return; const g = b.dataset.tab === 'games'; closeAll(); if (cardS.t) closeCard(); $$('[data-tab]').forEach(x => x === b ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')); if (g) $('#games').hidden = false; $('#dockR').inert = g; $('#dockR').style.display = g ? 'none' : ''; gamesS.to(+g); });
+
+/* ================= Старт ================= */
+Object.assign(M, {
+  films: new Morph('#films', $('#filmsBtn'), { stay: true, fill: () => seg($('#tabs'), $('#tabs .on'), true), focus: '#add' }),
+  player: new Morph('#player', $('#mini'), { stay: true, shared: [['.art', '.big'], ['.tx b', 'h3']] }),
+  talk: new Morph('#talk', $('#talkBtn'), { focus: '#talk input' }),
+  people: new Morph('#people', $('#faces'), { fill: people }),
+  menu: new Morph('#menu', $('#more'), { fill: () => $('#coins').textContent = coins + ' монет' }),
+  mode: new Morph('#mode', $('#modeBtn'), { fill: () => { const b = $('#modeBtn').getBoundingClientRect(), m = $('#mode'); m.hidden = false; m.style.left = (phone ? 16 : clamp(b.left, 16, VW - 336)) + 'px'; m.style.bottom = VH - b.bottom - (phone ? 6 : 0) + 'px'; m.style.top = 'auto'; requestAnimationFrame(() => { seg($('#modeSeg'), $('#modeSeg .on'), true); seg($('#delaySeg'), $('#delaySeg .on'), true); }); } }),
+  rate: new Morph('#rating', $('#rate'), { shared: [['img', 'img']], fill: () => { const h = past[0]; $('#rating').innerHTML = `<div class="hd"><img src="${h.poster}" alt=""><div class="mf"><h3>${esc(h.title)}</h3><p>${esc(P[h.by]?.name || '')}</p></div></div><div class="mf">${scale()}</div>`; } }),
+});
+$('#mini .open').onclick = () => M.player.open();
+$('#filmsBtn').onclick = () => M.films.open(); $('#talkBtn').onclick = () => M.talk.open(); $('#faces').onclick = () => M.people.open(); $('#more').onclick = () => M.menu.open(); $('#modeBtn').onclick = () => M.mode.open(); $('#rate').onclick = () => M.rate.open();
+$('#go').onclick = () => { if (count) { clearTimeout(count); count = null; return goLabel(); } if (!items.length) { M.films.open(); return; } go(); };
+weigh(true); people(); rateChip(); music(); draws(); M.films.show(false); M.player.show(false);
+addEventListener('resize', () => { layout(); if (cur) showNow(cur.f); if (C) { const s = C.src, f = C.f, k = C.kind; elPo.style.transform = ''; const b = elPo.getBoundingClientRect(); C.to = { x: b.left + b.width / 2 - stageX, y: b.top + b.height / 2, w: b.width, h: b.height }; } });
+layout(); hrS.set(hrS.t); cam.set(Math.log(Rwide)); title.set(0); // вход: общий план колеса, затем наезд к стрелке
+if (!items.length) { $('#go').textContent = 'Добавить фильм'; $('#voteNow').hidden = $('#modeBtn').hidden = true; }
+const first = items[Math.floor(items.length * .43)]; if (first) rotS.set(centerOf(first));
+document.fonts.ready.then(() => { showNow(cur?.f); setTimeout(() => { cam.r = 1.1; title.to(1); wake(); }, calm ? 0 : 350); });
+wake();
+window.B = { go, win, openCard, closeCard, M, items, films, vote, S: { cardS, cam, rotS, out }, start, turnTo };
+</script>
+</body>
+</html>

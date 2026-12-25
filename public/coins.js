@@ -1,7 +1,7 @@
-// Монеты: анимации кошелька. Подключение и данные — в app.js (кошелёк в панели, ставки в карточке фильма).
+// Монеты: анимации. Когда и куда летят — onCoins в panels.js, данные — room.js.
 // Приёмы (короткий ресерч): число меняется прокруткой цифр — вверх, когда растёт, вниз, когда уменьшается (Coinbase RollingNumber);
-// монетки летят к счётчику по дуге с разбросом по времени, и счётчик прибавляет по мере того, как они долетают;
-// сам кошелёк на миг приподнимается и успокаивается. Без движения (системная настройка или лёгкий режим) — только смена числа.
+// монетки летят по дуге с разбросом по времени, и число прибавляет по мере того, как они долетают.
+// Без движения (системная настройка или лёгкий режим) — только смена числа.
 (() => {
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('fx-lite');
   const EASE = 'cubic-bezier(.23, 1, .32, 1)';
@@ -37,40 +37,14 @@
     });
   }
 
-  // Кошелёк на миг приподнимается: значок монеты пружинит, число подсвечивается цветом прихода или ухода
-  function bump(row, delta) {
+  // значок монеты в плашке на миг пружинит
+  function bump(row) {
     if (calm()) return;
     row.querySelector('.coin-ico')?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35) rotate(-12deg)' }, { transform: 'scale(1)' }],
       { duration: 480, easing: 'cubic-bezier(.34, 1.56, .64, 1)' });
-    row.classList.remove('gain', 'spend');
-    void row.offsetWidth; // перезапуск подсветки, если события идут подряд
-    row.classList.add(delta > 0 ? 'gain' : 'spend');
   }
 
-  // Подпись на месте названия строки: «+20 · Выпал ваш фильм» проявляется и через 1,8 с уходит, название возвращается
-  function note(row, delta, reason) {
-    // у строки подпись встаёт на место названия; у пилюли — всплывает над ней, число остаётся видно
-    const lb = row.querySelector('.lb');
-    row.querySelector('.coin-note')?.remove();
-    const n = document.createElement('span');
-    n.className = 'coin-note ' + (delta > 0 ? 'gain' : 'spend');
-    n.innerHTML = `<b>${delta > 0 ? '+' : '−'}${fmt(Math.abs(delta))}</b>${reason ? `<span>${reason.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])}</span>` : ''}`;
-    row.append(n);
-    if (calm()) { if (lb) lb.style.opacity = 0; setTimeout(() => { n.remove(); if (lb) lb.style.opacity = ''; }, 1800); return; }
-    lb?.getAnimations().forEach(a => a.cancel());
-    const hide = lb?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: 'forwards' });
-    n.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 200, delay: 100, easing: EASE, fill: 'backwards' });
-    setTimeout(() => {
-      if (!n.isConnected) return; // уже сменила следующая подпись
-      n.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 140, fill: 'forwards' }).finished.then(() => n.remove());
-      if (!lb) return;
-      const show = lb.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 120, easing: EASE, fill: 'backwards' });
-      hide.cancel();
-      show.finished.catch(() => {});
-    }, 1800);
-  }
-
-  // Монетки летят из точки (x, y) к значку кошелька по дуге; onLand(i) — когда долетела i-я
+  // Монетки летят из точки (x, y) к target (своё лицо в углу) по дуге; onLand(i) — когда долетела i-я
   function burst(x, y, target, count, onLand) {
     const to = target.getBoundingClientRect();
     if (!to.width || calm()) { for (let i = 0; i < count; i++) onLand(i); return; }
@@ -93,5 +67,5 @@
     }
   }
 
-  window.Coins = { ICON, roll, bump, note, burst, fmt };
+  window.Coins = { ICON, roll, bump, burst, fmt };
 })();

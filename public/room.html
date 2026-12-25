@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="ru" data-pal="noir">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reelette</title>
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style> <!-- только здесь, не в файле стилей: браузер проверяет правило раньше, чем файл пришёл -->
+<meta name="description" content="Колесо для выбора фильма на киновечер с друзьями">
+<meta property="og:title" content="Вас зовут на киновечер">
+<meta property="og:description" content="Добавьте фильмы, колесо выберет один.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://reelette.ulya.space/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="theme-color" content="#0A0A0C">
+<script>try { if (localStorage.kk_palPicked === 'true') document.documentElement.dataset.pal = JSON.parse(localStorage.kk_pal); } catch (e) {}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&family=Wix+Madefor+Display:wght@800&display=swap" rel="stylesheet" media="print" onload="this.media='all'"> <!-- так шрифты не держат страницу, если Google не отвечает -->
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/nicks.css">
+<link rel="stylesheet" href="/room.css">
+<link rel="stylesheet" href="/films.css">
+<link rel="stylesheet" href="/panels.css">
+</head>
+<!-- Кто что правит: «СЦЕНА» — scene.js и room.css; «ФИЛЬМЫ» — films.js и films.css (окна #filmModal, #addModal, #trailerModal тоже); «ПАНЕЛИ» — panels.js и panels.css; «СТАРЫЕ РЕЖИМЫ» — modes/*.
+     Класс .ui — то, что гаснет на прокруте. Список id и вызовов по хозяевам — в шапках файлов. -->
+<body class="cine"> <!-- темно с первого кадра: интерфейс проявляется вместе с кольцом (setCine в scene.js) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="discord" viewBox="0 0 24 24"><path fill="currentColor" d="M19.3 5.3A17 17 0 0 0 15 4l-.5 1a16 16 0 0 0-5 0L9 4a17 17 0 0 0-4.3 1.3C2 9.4 1.3 13.4 1.6 17.3a17 17 0 0 0 5.3 2.7l1.1-1.8a11 11 0 0 1-1.7-.8l.4-.3a12 12 0 0 0 10.6 0l.4.3-1.7.8 1.1 1.8a17 17 0 0 0 5.3-2.7c.4-4.5-.7-8.5-3.1-12ZM8.7 14.9c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1Zm6.6 0c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1Z"/></symbol>
+  <symbol id="logo" viewBox="0 0 32 32"><circle cx="16" cy="17" r="13.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16 17L16.00 7.00A10 10 0 0 1 23.07 9.93Z" fill="currentColor"/><path d="M16 17L26.00 17.00A10 10 0 0 1 23.07 24.07Z" fill="currentColor"/><path d="M16 17L16.00 27.00A10 10 0 0 1 8.93 24.07Z" fill="currentColor"/><path d="M16 17L6.00 17.00A10 10 0 0 1 8.93 9.93Z" fill="currentColor"/><circle cx="16" cy="17" r="3.4" fill="currentColor"/><circle cx="16" cy="17" r="1.4" fill="var(--hall)"/><path d="M16 9.5 13.6 3.8a2.7 2.7 0 1 1 4.8 0Z" fill="currentColor"/></symbol>
+</svg>
+
+<div id="room">
+  <!-- ==================== СЦЕНА ==================== -->
+  <!-- холст один, на весь экран, под интерфейсом; html.flat — без WebGL2: плоское колесо квадратом по центру -->
+  <div class="scene" id="scene">
+    <div id="wheelBox">
+      <canvas id="wheel" aria-hidden="true"></canvas>
+      <div id="pointer" aria-hidden="true"><svg viewBox="0 0 22 15"><path d="M9.4 13.9 1.3 3.5A2 2 0 0 1 2.9.3h16.2a2 2 0 0 1 1.6 3.2l-8.1 10.4a2 2 0 0 1-3.2 0Z"/></svg></div>
+    </div>
+    <canvas id="snow" aria-hidden="true"></canvas>
+  </div>
+  <!-- реакции и сообщения поверх сцены (scene.js) -->
+  <div id="reactLayer"><div class="says" id="says" aria-live="polite"></div></div>
+
+  <!-- капсула сверху по центру, одна на все случаи: слово о прокруте и выбывании или оценка прошлого фильма (renderCapsule) -->
+  <div class="capsule" id="capsule" hidden>
+    <div class="cap-say" id="capSay" hidden><span id="stageStatus" role="status"></span><span id="nowLeft" hidden><b><span id="nowLeftN"></span></b> из <span id="nowLeftOf"></span></span><button class="bt" id="stopBtn" hidden>Стоп</button></div>
+    <div class="cap-rate" id="rateBox" hidden></div>
+  </div>
+  <div class="shelf" id="shelf" aria-hidden="true"></div>
+
+  <!-- фильм под меткой и «Крутить»; у победителя вместо неё #winRow -->
+  <section class="under">
+    <div id="now">
+      <h1 id="current"><span id="currentTitle">&nbsp;</span></h1>
+      <p id="nowMeta"></p>
+      <p id="nowQuiet" aria-hidden="true"></p>
+    </div>
+    <div class="spin-row" id="spinRow">
+      <button class="bt" id="nowVote" aria-pressed="false" hidden><svg viewBox="0 0 24 24" class="heart"><path d="M12 20.5s-7.5-4.6-7.5-10.3A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.6c0 5.7-7.5 10.3-7.5 10.3Z"/></svg><b></b></button>
+      <button class="go" id="spinBtn"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Крутить</span></button>
+      <button class="go" id="spinOptBtn" aria-haspopup="true" aria-expanded="false" aria-controls="spinMenu" aria-label="Варианты прокрута"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+      <div class="spin-opts" id="spinMenu" role="group" aria-label="Варианты прокрута" hidden>
+        <button class="bt" id="resetBtn" hidden>Вернуть выбывших</button>
+        <label class="sw" id="outWrap"><span>Показывать выбывших</span><input type="checkbox" role="switch" id="outShow"></label>
+        <label class="sw" id="autoWrap"><span>До победителя</span><input type="checkbox" role="switch" id="autoSpin"></label>
+        <label class="dur" id="durField"><span>Длительность</span><b id="durVal">12 с</b><input type="range" id="duration" min="0" max="40" value="12"></label>
+        <div class="sw"><span>Отсчёт</span><div class="pick" id="delaySeg" role="group" aria-label="Отсчёт"><span class="pick-ind"></span><button data-delay="0">Нет</button><button data-delay="3">3 с</button><button data-delay="5">5 с</button><button data-delay="10">10 с</button></div></div>
+        <div class="pick" id="modeSeg" role="group" aria-label="Режим"><span class="pick-ind"></span><button data-mode="normal">Обычный</button><button data-mode="elimination">Выбывание</button></div>
+      </div>
+    </div>
+    <button class="go" id="wheelAddBtn" hidden>Добавить фильмы</button>
+    <div class="win-row" id="winRow" hidden></div>
+  </section>
+
+  <!-- ==================== ПАНЕЛИ ==================== -->
+  <!-- Поверхность .pop растёт из своей кнопки [data-pop] и забирает её с собой (setPop в panels.js). -->
+  <!-- слева сверху: знак и название — одна кнопка, она же шапка меню комнаты -->
+  <header class="corner tl ui pop-wrap">
+    <button id="roomBtn" data-pop="roomMenu" aria-expanded="false"><svg aria-hidden="true"><use href="#logo"/></svg><span id="roomTitle"></span></button>
+    <div class="pop pop-list" id="roomMenu" hidden>
+      <button class="mi" data-invite data-stay>Пригласить</button>
+      <button class="mi" data-settings>Настройки</button>
+      <a class="mi" href="/">На главную</a>
+    </div>
+  </header>
+
+  <!-- справа сверху: игры, люди, реакции и чат, «Ещё» -->
+  <nav class="corner tr ui" aria-label="Комната">
+    <!-- подарок под Новый год: эта же коробка вылетает в середину экрана (openGift в modes/profile.js) -->
+    <button class="cb fx" id="giftBtn" hidden aria-label="Подарок"><svg class="gift" viewBox="0 0 100 100">
+      <g class="g-in"><path d="M18 46 26 38h48l8 8z"/></g>
+      <g class="g-box"><rect x="18" y="46" width="64" height="44" rx="4"/><path class="g-rib" d="M44 46h12v44H44z"/></g>
+      <g class="g-lid"><path class="g-top" d="M14 36 24 28h52l10 8z"/><rect x="13" y="35" width="74" height="15" rx="3"/><path class="g-rib" d="M44 35h12v15H44zM45.5 28h9l1.5 7H44z"/><path class="g-rib g-bow" d="M50 28C44 10 25 8 25 19c0 8 13 10 25 9ZM50 28c6-18 25-20 25-9 0 8-13 10-25 9ZM43.500 24.500c-6-1-11-2-11-5.500 0-4 7-3.500 11 5.500ZM56.500 24.500c4-9 11-9.500 11-5.500 0 3.500-5 4.500-11 5.500Z"/></g>
+    </svg></button>
+    <button class="cb" id="recapChip" hidden></button>
+    <a class="cb" id="gamesLink" href="#">Игры</a>
+    <div class="pop-wrap">
+      <button class="cb" id="peopleBtn" data-pop="peopleMenu" aria-expanded="false"><span id="people"></span></button>
+      <div class="pop pop-list" id="peopleMenu" aria-label="Кто в комнате" hidden>
+        <div id="peopleList"></div>
+        <button class="mi" data-invite data-stay>Пригласить</button>
+      </div>
+    </div>
+    <div class="pop-wrap">
+      <button class="cb" id="talkBtn" data-pop="talkMenu" aria-expanded="false" aria-label="Реакции и чат"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14a4.2 4.2 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/></svg></button>
+      <div class="pop" id="talkMenu" hidden>
+        <div id="reactBar" role="group" aria-label="Реакции"><button data-rx="clap" aria-label="Аплодисменты"><i>👏</i></button><button data-rx="fire" aria-label="Огонь"><i>🔥</i></button><button data-rx="laugh" aria-label="Смешно"><i>😂</i></button><button data-rx="love" aria-label="Люблю"><i>😍</i></button><button data-rx="wow" aria-label="Вау"><i>😮</i></button><button data-rx="skull" aria-label="Это конец"><i>💀</i></button><button data-rx="party" aria-label="Праздник"><i>🎉</i></button><button data-rx="crow" aria-label="Ворона: КАР!"><i><svg viewBox="0 0 24 24"><path d="M2.5 13.5c2.2-.9 4.4-.8 6.3.3l1.6-3.8c.9-2.1 3.5-3.4 5.8-2.6l2 .7 2.8-.4-2.4 1.6c.1 3.2-1.4 6.3-4.4 7.9l.9 3.6h-1.7l-1-3-2.7.8.9 2.2H8.9L8 17.9c-2.6-.2-4.6-2-5.5-4.4z" fill="currentColor" stroke="none"/></svg></i></button></div>
+        <div id="throwRow" role="group" aria-label="Бросить в сцену"><span>Бросить</span><button data-throw="tomato" aria-label="Помидор"><i>🍅</i></button><button data-throw="egg" aria-label="Яйцо"><i>🥚</i></button><button data-throw="pie" aria-label="Торт"><i>🥧</i></button><button data-throw="rose" aria-label="Роза"><i>🌹</i></button></div>
+        <form id="chatForm" class="with-go"><input id="chatInput" class="fld" maxlength="200" placeholder="Написать всем" aria-label="Написать всем" autocomplete="off" enterkeyhint="send"><button class="bt bt-main bt-ico" aria-label="Отправить"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>
+      </div>
+    </div>
+    <div class="pop-wrap">
+      <button class="cb" id="funBtn" data-pop="funMenu" aria-expanded="false" aria-label="Ещё"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/></svg></button>
+      <div class="pop pop-list" id="funMenu" hidden>
+        <button class="mi" id="myCoins" hidden></button>
+        <button class="mi" id="filmBtn" hidden></button>
+        <button class="mi" id="recapBtn">Итоги месяца</button>
+        <!-- выключены (server.js PARTY) --><button class="mi" id="karaokeBtn" hidden>Караоке</button>
+        <button class="mi" id="quizBtn" hidden>Угадай мелодию</button>
+        <button class="mi" id="newsBtn">Что нового</button>
+        <button class="mi" id="settingsBtn" data-settings>Настройки</button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- слева снизу: плеер, один предмет. Свёрнутый — нижняя полоса той же поверхности; .open — весь, .pl-find — ищем трек, .has — музыка играет.
+       Обложка, название и кнопки не раздваиваются, а переезжают (.mv). Места и размеры — panels.css и fitPlayer в panels.js -->
+  <section class="corner bl" id="navMusic" aria-label="Музыка">
+    <button id="musicBtn" aria-label="Включить музыку"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><span class="w">Включить музыку</span><span class="s">Музыка</span></button>
+    <button id="ytReplay" hidden aria-label="Повторить"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5"/></svg></button>
+    <button id="ytOpen" aria-label="Открыть плеер"></button>
+    <div class="mv" id="ytArt" aria-hidden="true"><i><i id="ytLine"></i></i></div>
+    <b class="mv" id="ytTitle"></b>
+    <span class="mv" id="ytBy"></span>
+    <span class="full" id="ytWho"></span>
+    <div class="full" id="ytTime"><span id="ytPos"></span><i><i id="ytBar"></i></i><span id="ytDur"></span></div>
+    <button class="full" id="ytRestart" aria-label="С начала у всех" data-tt="С начала"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5"/></svg></button>
+    <button class="mv" id="ytToggle"></button>
+    <button class="mv" id="ytNext" aria-label="Следующий у всех"><svg viewBox="0 0 24 24"><path d="M5 6v12a.7.7 0 0 0 1.1.6l8.9-6a.7.7 0 0 0 0-1.2l-8.9-6A.7.7 0 0 0 5 6Z" fill="currentColor" stroke="none"/><rect x="16.5" y="5" width="3" height="14" rx="1.2" fill="currentColor" stroke="none"/></svg></button>
+    <button class="bt bt-main" id="ytUnmute" hidden>Слушать</button>
+    <div id="ytList" data-scroll>
+      <div id="ytResults"></div>
+      <div id="ytNextUp"><h3 id="ytQCount"></h3><div id="ytQueue"></div></div>
+      <div id="ytOurs" role="group" aria-label="Наши треки"><h3>Наши треки</h3>
+        <button class="trk our-track" data-our="lBO0JZJLv-Y"><img src="/img?u=https%3A%2F%2Fi.ytimg.com%2Fvi%2FlBO0JZJLv-Y%2Fmqdefault.jpg" alt="" loading="lazy"><b>Ворона</b></button>
+        <button class="trk our-track" data-our="cYIf9_bdx-w"><img src="/img?u=https%3A%2F%2Fi.ytimg.com%2Fvi%2FcYIf9_bdx-w%2Fmqdefault.jpg" alt="" loading="lazy"><b>andy warhol</b></button>
+        <button class="trk our-track" data-our="LBhcqYqeu0U"><img src="/img?u=https%3A%2F%2Fi.ytimg.com%2Fvi%2FLBhcqYqeu0U%2Fmqdefault.jpg" alt="" loading="lazy"><b>Lemonade</b></button>
+      </div>
+    </div>
+    <form id="ytAdd"><input id="ytUrl" class="fld" placeholder="Трек или ссылка" aria-label="Найти трек или вставить ссылку на YouTube" autocomplete="off" enterkeyhint="search"></form>
+    <label id="ytVolBox" data-tt="Громкость у вас"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4Z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6"/></svg><input type="range" id="ytVol" min="0" max="100" value="50" aria-label="Громкость общей музыки у вас"></label>
+    <button class="full" id="ytStop" aria-label="Выключить у всех" data-tt="Выключить у всех"><svg viewBox="0 0 24 24"><path d="M12 4v8M7.5 6.8a7.5 7.5 0 1 0 9 0"/></svg></button>
+    <button id="ytClose" aria-label="Свернуть плеер"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+  </section>
+  <!-- сам плеер YouTube: звук без картинки. #ytHost по странице не переносить и, пока играет, не прятать через display:none — YouTube перезагрузится -->
+  <div id="ytPanel" hidden inert><div id="ytPlayer"><div id="ytHost"></div></div></div>
+
+  <!-- ==================== ФИЛЬМЫ (films.js, films.css) ==================== -->
+  <!-- справа снизу: вход в список фильмов, из этой кнопки вырастает панель -->
+  <div class="corner br ui">
+    <button class="bt" id="filmsBtn" aria-expanded="false" aria-controls="filmsPanel"><span id="filmsLabel">Фильмы<b class="num" id="filmsNum"></b></span></button>
+    <button class="bt bt-ico" id="addOpenBtn" aria-label="Добавить фильм"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  </div>
+  <button id="sheetScrim" class="fx fade" hidden aria-label="Закрыть список фильмов"></button>
+  <aside class="ui" id="filmsPanel" aria-label="Фильмы" tabindex="-1" hidden>
+    <i class="grab"></i>
+    <div class="fp-head">
+      <div id="lpTabs" role="tablist"><button class="on" data-lp="films" role="tab" aria-selected="true">Фильмы<b class="num" id="filmCount"></b></button><button data-lp="history" role="tab" aria-selected="false" tabindex="-1">Выпадало<b class="num" id="histCount"></b></button></div>
+      <button class="bt bt-ico" id="filmsClose" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="lp-pane" data-lpp="films">
+      <div class="find"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><input id="quickSearch" placeholder="Фильм или ссылка на YouTube" autocomplete="off" aria-label="Найти фильм или вставить ссылку на ролик YouTube" aria-controls="quickResults" aria-expanded="false"><button class="bt" id="addBtn">Списком</button><div id="quickResults" hidden></div></div>
+      <div class="mine">
+        <div id="myVotes" tabindex="0" role="img"><span>Ваши голоса</span><span></span></div>
+        <div><span>Ваша ставка</span><button id="myBet" hidden></button></div>
+      </div>
+      <!-- .shade — тени уходящих строк (relayout), лежит под списком -->
+      <div class="shelf-in"><div class="shade" aria-hidden="true"></div><div id="filmList" class="film-list"></div><p id="filmEmpty" class="note" hidden>Пока ни одного фильма</p></div>
+    </div>
+    <div class="lp-pane" data-lpp="history" hidden><div class="shelf-in"><div class="shade" aria-hidden="true"></div><div id="historyList" class="history-list"></div></div></div>
+  </aside>
+
+  <!-- ==================== СТАРЫЕ РЕЖИМЫ: разметка прежняя, стили — modes/legacy.css ==================== -->
+  <!-- броски и ворона (modes/stage.js) -->
+  <div class="legacy" id="oldFx" aria-hidden="true"></div>
+  <div class="legacy throw-layer" id="throwLayer" hidden></div>
+  <button type="button" class="legacy armed-chip" id="armedChip" hidden></button>
+  <!-- караоке и «Угадай мелодию» (modes/stage.js) -->
+  <div class="legacy layout" id="oldStage" hidden><section class="stage karaoke-on">
+    <div class="nav-karaoke" id="navKaraoke" hidden>
+      <span class="eq" id="kEq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      <div class="nk-who">
+        <span class="nk-label" id="kLabel">Сейчас поёт</span>
+        <b id="kSinger"></b>
+      </div>
+      <span class="nk-song" id="kSong"></span>
+      <div class="k-upnext" id="kUpNext"></div>
+      <span class="eq right" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    </div>
+    <div class="stage-in">
+      <div class="quiz" id="quizBox" hidden>
+        <div class="qz-top">
+          <div class="qz-round"><span>Раунд</span><b id="qzRound"></b></div>
+          <div class="qz-timer"><i id="qzBar"></i></div>
+          <span class="qz-secs" id="qzSecs"></span>
+          <button class="ghost sm" id="qzSkip">Дальше</button>
+          <button class="ghost sm" id="qzStop">Закончить</button>
+        </div>
+        <div class="qz-main">
+          <div class="qz-left">
+            <div class="k-video qz-video">
+              <div id="qHost"></div>
+              <div class="k-shield"></div>
+              <div class="qz-cover" id="qzCover"></div>
+              <button class="yt-unmute" id="qUnmute" hidden>Нажмите, чтобы слушать</button>
+            </div>
+            <form class="qz-guess" id="qzGuess">
+              <input id="qzInput" placeholder="Название трека или исполнитель" autocomplete="off" maxlength="80">
+              <button class="btn btn-primary" type="submit">Ответить</button>
+            </form>
+            <div class="qz-status" id="qzStatus"></div>
+          </div>
+          <div class="qz-side">
+            <span class="label">Счёт</span>
+            <div class="qz-scores" id="qzScores"></div>
+            <label class="k-vol" title="Громкость у вас">
+              <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+              <input type="range" id="qVol" min="0" max="100" value="50" aria-label="Громкость у вас">
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="karaoke" id="karaokeBox" hidden>
+        <div class="k-main">
+          <div class="k-left">
+            <div class="k-video">
+              <div id="kHost"></div>
+              <div class="k-shield"></div>
+              <div class="k-empty" id="kEmpty">
+                <b>Сцена свободна.</b>
+                <span>Добавьте песню справа. Текст подтянется сам, если песня есть в базе текстов.</span>
+                <button class="btn btn-ghost k-again" id="kAgain" hidden></button>
+              </div>
+              <button class="yt-unmute" id="kUnmute" hidden>Нажмите, чтобы слушать</button>
+            </div>
+            <div class="k-bar" id="kBar">
+              <button class="nav-icon" id="kToggle"></button>
+              <button class="nav-icon" id="kRestart" title="С начала у всех"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></button>
+              <button class="nav-icon" id="kNext" title="Следующая песня у всех"><svg viewBox="0 0 24 24"><path d="M6 5v14l9-7z" fill="currentColor"/><path d="M18 5v14"/></svg></button>
+              <div class="k-progress"><i id="kProg"></i></div>
+              <span class="k-time" id="kTime"></span>
+              <label class="k-vol" title="Громкость у вас">
+                <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+                <input type="range" id="kVol" min="0" max="100" value="50" aria-label="Громкость у вас">
+              </label>
+              <button class="ghost sm" id="kExit">Выйти</button>
+            </div>
+            <div class="k-lyrics" id="kLyrics"></div>
+          </div>
+          <div class="k-side">
+            <form class="k-add" id="kAdd">
+              <span class="label">Добавить песню</span>
+              <input id="kUrl" placeholder="Ссылка на YouTube или название" autocomplete="off">
+              <input id="kSingerIn" placeholder="Кто поёт (по умолчанию вы)" maxlength="32" autocomplete="off">
+              <div class="k-add-row">
+                <button class="btn btn-primary" type="submit">В очередь</button>
+                <button class="btn btn-ghost" type="button" id="kFind" title="Откроет поиск на YouTube: скопируйте ссылку на нужное видео и вставьте сюда">Найти на YouTube</button>
+              </div>
+            </form>
+            <div class="k-rate" id="kRate"></div>
+            <div class="k-tabs-wrap">
+              <div class="seg k-tabs" id="kTabs">
+                <span class="seg-ind"></span>
+                <button data-ktab="queue" class="on">Дальше</button>
+                <button data-ktab="hits">Наши хиты</button>
+                <button data-ktab="stars">Звёзды</button>
+              </div>
+              <div class="k-queue" id="kQueue"></div>
+              <div class="k-hits" id="kHits" hidden>
+                <input id="kHitsQ" placeholder="Поиск по хитам и певцам" autocomplete="off">
+                <div id="kHitsList"></div>
+              </div>
+              <div class="k-board" id="kBoard" hidden></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section></div>
+  <!-- заставки выбывания (modes/show.js, modes/show.css): слово над кольцом, парад пятёрки, двое в финале -->
+  <div class="show" id="takeover" hidden aria-hidden="true"><div class="sw-word" id="tkTitle"></div></div>
+  <div class="show" id="parade" hidden aria-hidden="true"><div class="sw-word" id="pdTitle"></div><div class="sw-row" id="pdRow"></div></div>
+  <div class="show" id="finale" hidden><p class="sw-say" id="fnSay" aria-live="polite"></p><div class="sw-duel" id="fnDuel" aria-hidden="true"></div></div>
+  <!-- «Фильм года» (modes/premiere.js, modes/premiere.css): кадр между чёрными полями, под ним то же кольцо -->
+  <div class="nick-live" id="premiere" hidden>
+    <div id="prShelf" aria-hidden="true"></div>
+    <div id="prStage" aria-hidden="true"></div>
+    <i id="prGrain"></i><i class="pr-bar"></i><i class="pr-bar"></i>
+    <p id="prSay" aria-live="polite"></p>
+    <button type="button" id="prStop" hidden>Остановить у всех</button>
+    <i id="prTime"></i>
+    <button type="button" class="cb" id="prX" aria-label="Закрыть у себя"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+</div>
+
+<!-- ==================== ОКНА ПАНЕЛЕЙ (panels.js, panels.css) ==================== -->
+<!-- окна — прямые дети body: syncInert (core.js) выключает всё остальное, пока окно открыто -->
+<div class="dlg" id="addModal" hidden>
+  <div class="dlg-card">
+    <button class="dlg-x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <h2>Добавить списком</h2>
+    <p class="note" id="providerNote"></p>
+    <div id="bulkEdit"><textarea id="bulkInput" class="fld" rows="8" placeholder="Интерстеллар&#10;Джанго освобождённый&#10;Субмарина"></textarea><button id="bulkBtn" class="bt bt-main">Найти фильмы</button></div>
+    <div id="bulkReview" hidden>
+      <div class="pan-head"><span id="bulkSummary"></span><button id="bulkBack" class="bt">Изменить список</button></div>
+      <div id="bulkRows"></div>
+      <button id="bulkAdd" class="bt bt-main">Добавить</button>
+    </div>
+  </div>
+</div>
+
+<div class="dlg" id="filmModal" hidden>
+  <div class="dlg-card wide">
+    <button class="dlg-x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div id="filmDetail"></div>
+  </div>
+</div>
+
+<div class="dlg" id="trailerModal" hidden>
+  <div class="dlg-card wide">
+    <button class="dlg-x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div id="trailerFrame"></div>
+    <a id="trailerLink" class="bt" target="_blank" rel="noopener">Открыть на YouTube</a>
+  </div>
+</div>
+
+<!-- первый вход: лицо складывается из первой буквы, пока человек пишет имя -->
+<div class="dlg" id="nameModal" hidden>
+  <form class="dlg-card" id="nameForm">
+    <span id="nameFace" aria-hidden="true"></span>
+    <h2>Как вас зовут?</h2>
+    <div class="with-go"><input id="nameInput" class="fld" maxlength="32" placeholder="Имя" aria-label="Имя" autocomplete="off" enterkeyhint="go" required><button class="bt bt-main bt-ico" aria-label="Войти"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+    <a class="bt discord-login" hidden><svg aria-hidden="true"><use href="#discord"/></svg>Войти через Discord</a>
+  </form>
+</div>
+
+<!-- настройки: изменения применяются сразу, поля сохраняются, когда из них вышли -->
+<div class="dlg side" id="settingsModal" hidden>
+  <div class="dlg-card">
+    <i class="grab"></i>
+    <h2>Настройки</h2>
+    <button class="dlg-x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div class="side-body" data-scroll>
+      <section class="grp" id="accountBox">
+        <button id="meFace" aria-label="Мой профиль"></button>
+        <label id="nickField"><input id="setNick" maxlength="32" placeholder="Ваше имя" aria-label="Ваше имя" autocomplete="off"></label>
+        <span id="meName"></span>
+        <a class="bt" id="loginBtn"><svg aria-hidden="true"><use href="#discord"/></svg>Войти</a>
+        <button class="bt" id="logoutBtn">Выйти</button>
+      </section>
+
+      <h3>Звук и экран</h3>
+      <section class="grp">
+        <label class="sw"><span>Щелчки и сигналы</span><input type="checkbox" role="switch" id="soundOn" checked></label>
+        <label class="sw"><span>Музыка при прокруте</span><input type="checkbox" role="switch" id="musicOn"></label>
+        <label class="sw"><span>Сообщения поверх колеса</span><input type="checkbox" role="switch" id="flyChatOn" checked></label>
+        <label class="sw" data-tt="Для слабых компьютеров: ники и рамки стоят, сцена рисуется проще"><span>Лёгкий режим</span><input type="checkbox" role="switch" id="liteOn"></label>
+        <div class="row pal-row"><span>Тема</span><div id="pals" role="group" aria-label="Тема"><button data-p="noir" data-pal="noir" aria-label="Чёрная"></button><button data-p="violet" data-pal="violet" aria-label="Фиолетовая"></button><button data-p="night" data-pal="night" aria-label="Полночь"></button><button data-p="ember" data-pal="ember" aria-label="Красная"></button><button data-p="pink" data-pal="pink" aria-label="Розовая"></button><button data-p="lime" data-pal="lime" aria-label="Лайм"></button><button data-p="amber" data-pal="amber" aria-label="Янтарь"></button></div></div>
+        <label class="sw" id="snowWrap" hidden><span>Снег и гирлянда</span><input type="checkbox" role="switch" id="snowOn"></label>
+      </section>
+
+      <h3>Комната</h3>
+      <section class="grp">
+        <label class="row"><span>Название</span><input id="setName" maxlength="60" autocomplete="off"></label>
+        <label class="sw" data-tt="Каждому участнику достаётся равная доля колеса, сколько бы фильмов он ни добавил"><span>Равные шансы</span><input type="checkbox" role="switch" id="fairOn" checked></label>
+        <label class="sw"><span>Фильтры</span><input type="checkbox" role="switch" id="filtersOn"></label>
+        <div class="fold" id="filtersBody"><div>
+          <div class="pick" id="fRuntime" role="group" aria-label="Длительность"><span class="pick-ind"></span><button data-v="0">Любая длина</button><button data-v="105">до 1:45</button><button data-v="120">до 2 ч</button><button data-v="150">до 2:30</button></div>
+          <div class="pick" id="fYear" role="group" aria-label="Год"><span class="pick-ind"></span><button data-v="0">Любой год</button><button data-v="2000">с 2000</button><button data-v="2010">с 2010</button><button data-v="2020">с 2020</button></div>
+          <div id="fGenres" role="group" aria-label="Жанры"></div>
+          <p class="note" id="filtersNote"></p>
+        </div></div>
+        <div class="row" id="srcCtl" hidden data-tt="У Кинопоиска русские названия, у TMDB больше фильмов и трейлеров"><span>Искать в</span><div class="pick" id="srcSeg"><span class="pick-ind"></span><button data-src="kinopoisk">Кинопоиск</button><button data-src="tmdb">TMDB</button></div></div>
+        <button class="row" id="hookBtn" aria-expanded="false" aria-controls="hookBody"><span>Победителя в канал Discord</span><span class="m" id="hookState"></span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+        <div class="fold" id="hookBody"><div>
+          <input id="setHook" class="fld" aria-label="Вебхук Discord" autocomplete="off">
+          <p class="note">Настройки канала, Интеграция, Вебхуки, Новый вебхук, Копировать URL</p>
+        </div></div>
+        <button class="row" id="claimRoom" hidden>Стать создателем комнаты</button>
+      </section>
+
+      <div id="ownerCtl">
+        <h3>Создателю</h3>
+        <section class="grp">
+          <label class="sw" id="lockWrap" hidden><span>Кручу только я</span><input type="checkbox" role="switch" id="spinLockOn"></label>
+          <label class="sw" id="addLockWrap" hidden><span>Фильмы добавляю только я</span><input type="checkbox" role="switch" id="addLockOn"></label>
+          <button class="row" id="postersBtn">Найти недостающие постеры</button>
+        </section>
+      </div>
+
+      <section class="grp bad">
+        <button class="row" id="clearHistory">Очистить «Выпадало»</button>
+        <button class="row" id="clearFilms">Удалить все фильмы</button>
+        <button class="row" id="deleteRoom">Удалить комнату</button>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="dlg side" id="newsModal" hidden>
+  <div class="dlg-card">
+    <i class="grab"></i>
+    <h2>Что нового</h2>
+    <button class="dlg-x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div class="side-body" id="newsBody" data-scroll></div>
+  </div>
+</div>
+
+<!-- ==================== СТАРЫЕ ОКНА (modes/*, legacy.css). ==================== -->
+<div class="modal legacy" id="quizModal" hidden>
+  <div class="modal-card small-card">
+    <button class="modal-x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <h2>Угадай мелодию <span class="m">Играет фрагмент трека, кто первым напишет название или исполнителя, получает больше очков.</span></h2>
+    <div class="field"><span class="label">Раундов</span>
+      <div class="seg" id="qzRoundsSeg"><span class="seg-ind"></span><button data-v="5">5</button><button data-v="10" class="on">10</button><button data-v="15">15</button></div>
+    </div>
+    <div class="field"><span class="label">Длина фрагмента</span>
+      <div class="seg" id="qzLenSeg"><span class="seg-ind"></span><button data-v="10">10 с</button><button data-v="15" class="on">15 с</button><button data-v="20">20 с</button></div>
+    </div>
+    <p class="note" id="qzPool"></p>
+    <button class="btn btn-primary btn-block" id="qzStart">Начать</button>
+  </div>
+</div>
+
+<!-- профиль: одна карточка; в редакторе она живой вид, а .pf-edit выезжает из-под неё (modes/profile.js, profile.css) -->
+<div class="dlg" id="profileModal" hidden role="dialog" aria-modal="true" aria-label="Профиль">
+  <div id="profileBody" class="nick-live">
+    <section class="pf-view">
+      <button type="button" class="dlg-x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <div class="pf-scroll" data-scroll>
+        <div id="pfCover"></div>
+        <div class="pf-in">
+          <div class="pf-top"><div id="pfFace"></div><button type="button" class="bt" data-pedit hidden>Изменить</button></div>
+          <h2 id="pfName"></h2>
+          <p id="pfStatus"></p>
+          <div id="pfRest"></div>
+        </div>
+      </div>
+      <div id="pfShow" hidden><button type="button" class="bt" id="pfPlay" hidden>Показать выход</button></div>
+    </section>
+    <div class="pf-bal" id="peBal" aria-label="Монеты"></div>
+    <section class="pf-edit" aria-label="Оформление" hidden>
+      <div class="pe-head">
+        <div class="pick" id="peTabs" role="tablist"><span class="pick-ind"></span><button type="button" role="tab" data-ptab="nick">Ник</button><button type="button" role="tab" data-ptab="avatar">Лицо</button><button type="button" role="tab" data-ptab="finish">Постеры</button><button type="button" role="tab" data-ptab="exit">Выход</button><button type="button" role="tab" data-ptab="banner">Баннер</button></div>
+        <button type="button" class="bt bt-ico" data-pback aria-label="Закрыть оформление"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div id="pePane" role="tabpanel" data-scroll></div>
+      <div class="fx" id="peSave" hidden><button type="button" class="bt" data-pcancel>Отменить</button><button type="button" class="bt bt-main" data-psave>Сохранить</button></div>
+    </section>
+  </div>
+</div>
+
+<!-- просмотр: экран на всё окно (modes/watch.js, watch.css) -->
+<div class="dlg" id="watchModal" hidden role="dialog" aria-modal="true" aria-label="Просмотр">
+  <div class="watch-head">
+    <h2><b id="watchTitle"></b> <span id="watchLabel"></span></h2>
+    <button type="button" class="bt" id="watchAll" hidden>Включить всем</button>
+    <button type="button" class="bt bt-ico" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div id="watchFrame"></div>
+  <div id="watchBar"></div>
+</div>
+
+<!-- итоги месяца: истории; #rcShelf — постеры месяца, одни и те же узлы на всех экранах (modes/recap.js, recap.css) -->
+<div class="dlg nick-live" id="recapModal" hidden role="dialog" aria-modal="true" aria-label="Итоги месяца">
+  <div id="rcStage" aria-live="polite"></div>
+  <div id="rcShelf" aria-hidden="true"></div>
+  <button class="rc-nav" id="rcPrev" type="button" aria-label="Назад"></button>
+  <button class="rc-nav" id="rcNext" type="button" aria-label="Дальше"></button>
+  <div id="rcBars" aria-hidden="true"></div>
+  <button type="button" class="dlg-x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</div>
+
+<!-- «Фильм года»: афиша с одной кнопкой (modes/premiere.js, premiere.css); сам показ — #premiere внутри #room -->
+<div class="dlg" id="premiereModal" hidden role="dialog" aria-modal="true" aria-label="Фильм года">
+  <canvas id="prSheet" width="1080" height="1620" role="img"></canvas>
+  <div id="prRow"></div>
+  <button type="button" class="dlg-x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</div>
+
+<div id="toasts" class="toasts"></div>
+<div id="tip" class="fx" role="tooltip" hidden></div>
+
+<!-- порядок важен: общая область видимости, start() в room.js ждёт конца загрузки -->
+<script src="/audio.js"></script>
+<script src="/wheel.js"></script>
+<script src="/lantern.js"></script>
+<script src="/season.js"></script>
+<script src="/coins.js"></script>
+<script src="/motion.js"></script>
+<script src="/core.js"></script>
+<script src="/room.js"></script>
+<script src="/scene.js"></script>
+<script src="/films.js"></script>
+<script src="/panels.js"></script>
+</body>
+</html>

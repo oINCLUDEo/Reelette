@@ -1,0 +1,358 @@
+/* Панели комнаты (panels.js): углы, меню, плеер, люди, реакции и чат, монеты, настройки, новости, первый вход, подсказки.
+   Кнопки, поля, окна — tokens.css, фильмы — films.css. Имена .r .film .note .label .q-item есть и в старых режимах:
+   здесь они только с областью впереди (#navMusic, #settingsModal…), иначе стиль протечёт внутрь них. */
+
+/* ---------- углы ---------- */
+.corner { position: fixed; z-index: var(--z-ui); display: flex; align-items: center; }
+.corner:has(> .pop.open, > .pop-wrap > .pop.open) { z-index: var(--z-pop); }
+.tl { left: 16px; top: 22px; }
+.tr { right: 16px; top: 22px; gap: 4px; }
+.pop-wrap { position: relative; isolation: isolate; }
+.pop-wrap:has(> .pop:not([hidden])) { z-index: 1; }
+.tl.pop-wrap { position: fixed; }
+.cb, #roomBtn { position: relative; display: flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; padding: 0 12px; border-radius: 22px; font-weight: 600; white-space: nowrap; transition: background-color .12s, scale .16s; }
+.cb:active, #roomBtn:active { scale: .97; }
+@media (hover: hover) { .cb:hover, #roomBtn:hover { background: var(--s1); } }
+#roomBtn { gap: 6px; padding: 0 14px 0 8px; font: 800 20px/24px var(--font-big); letter-spacing: -.035em; }
+#roomBtn svg { width: 24px; height: 24px; }
+#roomTitle { max-width: min(30vw, 420px); overflow: hidden; text-overflow: ellipsis; }
+#recapChip { margin-right: 4px; background: var(--s2); }
+@media (max-width: 1359px) {
+  #recapChip { display: none; }
+  #funBtn:has(+ .pop .new)::after { content: ""; position: absolute; right: 8px; top: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--lamp); }
+} /* уже плашке нет места: итоги отмечены точкой на «Ещё» и в нём */
+/* коробка с подарком: плоские грани трёх тонов и лента цвета лампы; в большой она та же (modes/profile.css) */
+#giftBtn { padding: 0; }
+#giftBtn svg { width: 30px; height: 30px; transform-origin: 50% 90%; }
+.gift { stroke: none; overflow: visible; }
+.g-in { fill: var(--deep); }
+.g-box { fill: color-mix(in srgb, var(--s4), var(--tx) 10%); }
+.g-lid { fill: color-mix(in srgb, var(--s4), var(--tx) 24%); }
+.g-top { fill: color-mix(in srgb, var(--s4), var(--tx) 40%); }
+.g-rib { fill: var(--lamp); fill-rule: evenodd; }
+/* открыто меню этого угла — остальные кнопки гаснут, иначе край меню режет их пополам */
+.tr > .cb { transition: background-color .12s, scale .16s, opacity .16s; }
+.tr > .pop-wrap { transition: opacity .16s; }
+.tr.busy > :not(.own) { opacity: 0; pointer-events: none; }
+/* панель фильмов лежит поверх этого угла, настройки и новости — поверх того, откуда их позвали */
+@media (min-width: 768px) {
+  body.panel-on .tr { opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s .2s; }
+  body:has(> .side.open:not(.left)) .tr, body:has(> .side.left.open) :is(.tl, .tr) { opacity: 0; transition: opacity .2s; }
+}
+
+/* ---------- поверхность из кнопки ----------
+   Вырез (clip-path) начинается ровно по кнопке (--closed ставит setPop) и расходится до всей поверхности, назад — тем же путём.
+   Кнопка в это время лежит поверх и отдаёт свой значок поверхности */
+.pop { clip-path: var(--closed); box-shadow: none; transition: clip-path var(--ui-t) var(--ui); }
+.pop.open { clip-path: inset(0 round var(--r)); }
+.pop:not(.open) { pointer-events: none; }
+.corner .pop { top: 0; }
+.pop-wrap > [data-pop] { z-index: 48; }
+.pop-wrap > [data-pop] > svg { transition: opacity .16s .12s; }
+.tr .pop-wrap > [aria-expanded="true"] { background: none; pointer-events: none; }
+.tr .pop-wrap > [aria-expanded="true"] > * { opacity: 0; transition: opacity .1s; }
+#roomBtn[aria-expanded="true"] { background: none; }
+#roomMenu { left: 0; right: auto; min-width: max(240px, 100%); padding-top: 52px; }
+#roomMenu .mi { padding-left: 30px; } /* вровень с названием */
+#funMenu { width: 288px; }
+#funMenu :is(#filmBtn, #filmBtn[hidden] + #recapBtn, #newsBtn) { margin-top: 8px; }
+#funMenu #myCoins[hidden] + :is(#filmBtn, #filmBtn[hidden] + #recapBtn) { margin-top: 0; }
+:is(#recapBtn, #filmBtn).new::after { content: ""; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--lamp); }
+
+/* ---------- общее с соседями: «Фильмы» справа снизу, шапка панели, подпись ---------- */
+.br { right: var(--m); bottom: var(--m); gap: 2px; }
+.br .bt { min-height: 56px; }
+#filmsBtn { border-radius: 28px 8px 8px 28px; padding-left: 24px; }
+#addOpenBtn { width: 56px; border-radius: 8px 28px 28px 8px; }
+.pan-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+:is(#filmsPanel, .dlg, .pop, #quickResults, .under) .note { color: var(--tx2); font-size: 13px; }
+.under .note:empty { display: none; }
+.ava { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; object-fit: cover; background: var(--s3); color: #FFF; font: 700 15px/1 var(--font); }
+
+/* ---------- люди ---------- */
+#people { position: relative; display: flex; gap: 10px; }
+#people > * { flex: none; border-radius: 50%; }
+#people .ava { width: 32px; height: 32px; }
+#peopleNum { width: 32px; height: 32px; display: grid; place-items: center; background: var(--s2); font-size: 13px; font-variant-numeric: tabular-nums; }
+#peopleMenu { width: 288px; }
+#peopleList { max-height: min(600px, calc(100dvh - 160px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+/* между лицом и именем 18px: рамка из профиля занимает из них до 5 */
+#peopleMenu .mi:has(.ava) { gap: 18px; padding: 0 16px 0 10px; }
+#peopleMenu [data-invite] { padding-left: 64px; } /* вровень с именами */
+.by:has(.ava[class*="frame-"]) { gap: 16px; }
+#peopleMenu .mi > span { min-width: 0; overflow: hidden; }
+#peopleMenu .nick-wrap { max-width: 100%; padding: 4px 0; }
+#peopleMenu small { margin-left: auto; color: var(--tx2); font-size: 13px; font-weight: 500; }
+[data-invite].done { color: var(--tx2); }
+
+/* ---------- реакции, броски, чат ---------- */
+#talkMenu { width: 376px; padding: 12px; }
+#reactBar { display: grid; grid-template-columns: repeat(8, 1fr); }
+/* пока панель открыта, сообщения (сцена, .says) встают под ней, а не за ней */
+.says { transition: translate var(--ui-t) var(--ui); }
+@media (min-width: 768px) { body:has(#talkMenu.open) .says { translate: 0 128px; } }
+#throwRow { display: flex; align-items: center; margin: 4px 0 8px; padding-left: 8px; }
+#throwRow span { margin-right: auto; color: var(--tx2); font-weight: 600; }
+:is(#reactBar, #throwRow) button { width: 44px; height: 44px; border-radius: 16px; }
+:is(#reactBar, #throwRow) i { display: grid; place-items: center; height: 100%; font: 26px/1 var(--font); transition: scale .16s; }
+:is(#reactBar, #throwRow) i svg { width: 28px; height: 28px; }
+:is(#reactBar, #throwRow) button:active i { scale: .86; }
+@media (hover: hover) { :is(#reactBar, #throwRow) button:hover { background: var(--s2); } }
+#reactBar button.cooldown { animation: noMore .4s; }
+@keyframes noMore { 25%, 75% { translate: -3px 0; } 50% { translate: 3px 0; } }
+/* поле с кнопкой-стрелкой внутри: стрелка есть, пока есть что отправлять */
+.with-go { position: relative; }
+.with-go .fld { padding-right: 56px; }
+.with-go .bt { position: absolute; right: 4px; top: 4px; width: 40px; min-height: 40px; border-radius: 12px; transition: opacity .16s, scale var(--ui-t) var(--ui), visibility 0s; }
+.with-go .fld:placeholder-shown + .bt { visibility: hidden; opacity: 0; scale: .6; }
+:is(.with-go .fld, #ytUrl, #setHook) { transition: background-color .12s; }
+:is(.with-go .fld, #ytUrl, #setHook):focus { outline: 0; background: var(--s3); }
+
+/* ---------- плеер ----------
+   Поверхность всегда полного размера, виден вырез: свёрнутая — нижняя полоса 56px. Размеры в --w --h --a --k --mw считает fitPlayer:
+   --a сторона обложки, --k во сколько она меньше в полосе, --mw ширина полосы, --up подъём открытого. Двигаются только transform и вырез.
+   .mini — тесное окно: от полосы остаются обложка и пауза, от «Включить музыку» — нота */
+#navMusic { --a: 328px; --k: .122; --w: 352px; --h: 788px; --mw: 296px; display: block; left: var(--m); bottom: var(--m); width: var(--w); height: var(--h); border-radius: var(--r); overflow: hidden; background: var(--s1); clip-path: inset(calc(100% - 56px) calc(100% - 200px) 0 0 round 28px); transition: clip-path var(--move-t) var(--move), background-color .12s, opacity .4s; }
+#navMusic.open { z-index: var(--z-pop); }
+body.cine #navMusic.open { opacity: 1; } /* ищут трек — прокрут не мешает */
+/* свёрнутый лежит прямо на зале, поэтому на тон светлее */
+#navMusic:not(.open) { background: var(--s2); }
+@media (hover: hover) { #navMusic:not(.open):hover { background: var(--s3); } }
+@media (min-width: 768px) { #navMusic { translate: 0 var(--up, 0px); transition: translate var(--move-t) var(--move), clip-path var(--move-t) var(--move), background-color .12s, opacity .4s; } }
+#navMusic > * { position: absolute; left: 0; top: 0; }
+#navMusic :is(.mv, .full, #musicBtn, #ytReplay, #ytOpen, #ytUnmute, #ytList, #ytAdd, #ytVolBox, #ytClose) { transition: transform var(--move-t) var(--move), opacity .2s, visibility 0s; }
+#navMusic .full { transition: transform var(--move-t) var(--move), opacity .22s .16s, visibility 0s; } /* проявляется, когда обложка и пауза уже пролетели */
+/* чего сейчас нет: гаснет и выпадает из обхода по Tab */
+#navMusic:not(.has) :is(.mv, .full, #ytOpen, #ytVolBox, #ytClose),
+#navMusic:not(.open) :is(.full, #ytList, #ytAdd, #ytVolBox, #ytClose),
+#navMusic.pl-find .full, #navMusic.open #ytOpen,
+#navMusic:is(.has, .open) :is(#musicBtn, #ytReplay) { opacity: 0; visibility: hidden; pointer-events: none; transition: transform var(--move-t) var(--move), opacity .12s, visibility 0s .12s; }
+/* то, чего в полосе нет, едет вместе с верхним краем поверхности (в поиске — с низом обложки) и не пересекает обложку на лету */
+#navMusic:not(.open) :is(.full, #ytList, #ytClose) { transform: translateY(calc(var(--h) - 60px)); }
+#navMusic:not(.open, .has) #ytList { transform: translateY(calc(100% + 24px)); }
+#navMusic.pl-find .full:not(#ytStop) { transform: translateY(calc(48px - var(--a))); }
+#navMusic button:not(.trk, .bt, .yt-res-main) { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; }
+#navMusic button svg { transition: scale .16s; }
+#navMusic button:active svg { scale: .86; }
+
+/* тишина: «Включить музыку» */
+#navMusic #musicBtn { display: flex; gap: 10px; top: auto; bottom: 0; width: auto; height: 56px; padding: 0 24px 0 20px; font-weight: 600; white-space: nowrap; }
+#navMusic #musicBtn:has(+ #ytReplay:not([hidden])) { padding-right: 12px; }
+#musicBtn .s { display: none; }
+#navMusic.mini #musicBtn { padding: 0 18px; }
+#navMusic.mini #musicBtn span { display: none; }
+#navMusic #ytReplay { left: calc(var(--mw) - 50px); top: auto; bottom: 6px; }
+
+#navMusic #ytOpen { top: auto; bottom: 0; width: var(--mw); height: 56px; }
+#ytOpen:focus-visible { outline-offset: -4px; border-radius: 28px; }
+.mv { transform-origin: 0 0; }
+#ytArt { width: var(--a); height: var(--a); overflow: hidden; border-radius: var(--r-row); background: var(--s3); pointer-events: none; transform: translate(calc((var(--w) - var(--a)) / 2), 12px); transition: transform var(--move-t) var(--move), border-radius var(--move-t) var(--move), opacity .2s !important; }
+#ytArt img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#ytArt > i { position: absolute; left: 0; right: 0; bottom: 0; height: calc(3px / var(--k)); background: rgba(0, 0, 0, .5); transition: opacity .2s .25s; }
+#ytArt > i > i, #ytTime i > i { display: block; height: 100%; background: var(--tx); transform: scaleX(0); transform-origin: 0 0; }
+#navMusic.open:not(.pl-find) #ytArt > i { opacity: 0; transition: opacity .1s; }
+#ytTitle, #ytBy { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; pointer-events: none; }
+#ytTitle { max-width: calc(var(--w) - 32px); font: 800 20px/28px var(--font-big); letter-spacing: -.03em; transform: translate(16px, calc(var(--a) + 24px)); }
+#ytBy { max-width: calc(var(--w) - 160px); color: var(--tx2); transform: translate(16px, calc(var(--a) + 54px)); }
+#navMusic #ytWho { left: auto; right: 16px; top: calc(var(--a) + 54px); display: flex; align-items: center; gap: 16px; max-width: 136px; padding-left: 6px; overflow: hidden; white-space: nowrap; font-weight: 600; }
+#ytWho .ava { width: 20px; height: 20px; font-size: 11px; }
+#navMusic #ytTime { left: 16px; right: 16px; top: calc(var(--a) + 88px); display: flex; align-items: center; gap: 12px; height: 16px; color: var(--tx2); font-size: 13px; font-variant-numeric: tabular-nums; }
+#ytTime > span:empty { display: none; }
+#ytTime > i { flex: 1; height: 4px; border-radius: 2px; overflow: hidden; background: var(--s3); }
+#navMusic #ytToggle { width: 56px; height: 56px; border-radius: 28px; transform: translate(calc(var(--w) / 2 - 28px), calc(var(--a) + 116px)); }
+#ytToggle::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--tx); transition: opacity .2s; }
+#ytToggle svg { position: relative; width: 28px; height: 28px; color: var(--deep); transition: color .2s, scale .16s; }
+#ytNext { transform: translate(calc(var(--w) / 2 + 44px), calc(var(--a) + 122px)); }
+#navMusic #ytRestart { left: calc(var(--w) / 2 - 88px); top: calc(var(--a) + 122px); }
+#navMusic :is(#ytStop, #ytClose) { top: 20px; background: color-mix(in srgb, var(--hall) 72%, transparent); }
+#navMusic #ytStop { left: 20px; }
+#navMusic #ytStop.really { width: auto; padding: 0 16px; background: var(--hall); font-weight: 600; }
+#navMusic #ytClose { left: auto; right: 20px; }
+/* свёрнутый и поиск — одна раскладка: полоса у нижнего края или у верхнего */
+#navMusic:not(.open) { --x: 4px; --y: calc(var(--h) - 56px); --end: var(--mw); }
+#navMusic.pl-find { --x: 4px; --y: 4px; --end: calc(var(--w) - 48px); }
+#navMusic:is(:not(.open), .pl-find) #ytArt { border-radius: calc(12px / var(--k)); transform: translate(calc(var(--x) + 8px), calc(var(--y) + 8px)) scale(var(--k)); }
+#navMusic:is(:not(.open), .pl-find) #ytTitle { max-width: calc((var(--end) - 160px) / .75); transform: translate(calc(var(--x) + 60px), calc(var(--y) + 8px)) scale(.75); }
+#navMusic:is(:not(.open), .pl-find) #ytBy { max-width: calc((var(--end) - 160px) / .867); transform: translate(calc(var(--x) + 60px), calc(var(--y) + 29px)) scale(.867); }
+#navMusic:is(:not(.open), .pl-find) #ytToggle { transform: translate(calc(var(--end) - 92px), calc(var(--y) + 6px)) scale(.786); }
+#navMusic:is(:not(.open), .pl-find) #ytToggle::before { opacity: 0; }
+#navMusic:is(:not(.open), .pl-find) #ytToggle svg { color: var(--tx); }
+#navMusic:is(:not(.open), .pl-find) #ytNext { transform: translate(calc(var(--end) - 50px), calc(var(--y) + 6px)); }
+#navMusic.pl-find #ytClose { top: 10px; right: 4px; background: none; }
+#navMusic.mini:not(.open) :is(#ytTitle, #ytBy, #ytNext) { opacity: 0; visibility: hidden; }
+#navMusic.mini:not(.open) #ytToggle { transform: translate(calc(var(--end) - 50px), calc(var(--y) + 6px)) scale(.786); }
+/* браузер не дал звук: «Слушать» вместо паузы, в открытом — на обложке */
+#ytUnmute { transform: translate(calc(var(--w) / 2 - 50%), calc(var(--a) - 44px)); }
+#navMusic #ytUnmute:active { scale: none; opacity: .8; } /* сжатие .bt умножило бы и сдвиг: кнопка уехала бы из-под пальца */
+#navMusic:is(:not(.open), .pl-find) #ytUnmute { transform: translate(calc(var(--end) - 8px - 100%), calc(var(--y) + 8px)); }
+#navMusic:is(:not(.open), .pl-find):has(#ytUnmute:not([hidden])) #ytTitle { max-width: calc((var(--end) - 180px) / .75); }
+#navMusic:not(.has) #ytUnmute { display: none; }
+#navMusic:is(:not(.open), .pl-find):has(#ytUnmute:not([hidden])) :is(#ytToggle, #ytNext) { opacity: 0; visibility: hidden; }
+
+/* низ открытого плеера: очередь, наши треки или выдача; поле и громкость */
+#navMusic #ytList { left: 4px; right: 4px; top: calc(var(--a) + 180px); bottom: 68px; padding: 0 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+#navMusic.pl-find #ytList { top: 64px; }
+#navMusic.open:not(.has) #ytList { top: auto; max-height: calc(var(--h) - 80px); }
+#ytList h3 { padding: 8px 8px 4px; font: 600 13px/20px var(--font); letter-spacing: 0; color: var(--tx2); }
+#ytList:has(#ytResults > *) :is(#ytNextUp, #ytOurs) { display: none; }
+#ytNextUp:not(:has(.trk)) { display: none; }
+#navMusic :is(.trk, .yt-res) { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; height: 56px; padding: 0 0 0 8px; border-radius: var(--r-row); background: var(--s1); text-align: left; }
+@media (hover: hover) { #navMusic :is(.trk, .yt-res):hover { background: var(--s2); } }
+#navMusic .yt-res-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; height: 100%; text-align: left; }
+#navMusic :is(.trk, .yt-res) img { width: 40px; height: 40px; flex: none; border-radius: var(--r-th); object-fit: cover; background: var(--s3); }
+#navMusic :is(.trk > div, .yt-res-main > span) { flex: 1; min-width: 0; display: grid; }
+#navMusic :is(.trk, .yt-res) :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+#navMusic :is(.trk, .yt-res) small { color: var(--tx2); font-size: 13px; line-height: 18px; font-weight: 500; }
+#navMusic :is(.trk, .yt-res) button:not(.yt-res-main) { width: 40px; flex: none; color: var(--tx2); }
+@media (hover: none) { #navMusic .trk div + button ~ button { margin-left: -12px; } }
+#ytQueue .trk:first-child [data-qup] { display: none; } /* первый и так следующий */
+/* под мышью действия лежат поверх строки: без них название занимает её целиком */
+@media (hover: hover) {
+  #navMusic :is(.trk, .yt-res) { padding-right: 8px; }
+  #navMusic :is(.trk, .yt-res) button:not(.yt-res-main) { position: absolute; right: 4px; top: 6px; opacity: 0; transition: opacity .12s; }
+  #navMusic .trk button[data-qup] { right: 44px; }
+  #navMusic .trk:is(:hover, :focus-within) > div:has(+ [data-qup]) { margin-right: 76px; }
+  #navMusic .trk:first-child:is(:hover, :focus-within) > div, #navMusic .yt-res:has([data-now]):is(:hover, :focus-within) .yt-res-main { margin-right: 36px; }
+  #navMusic :is(.trk, .yt-res):is(:hover, :focus-within) button { opacity: 1; }
+  #navMusic :is(.trk, .yt-res) button:not(.yt-res-main):hover { color: var(--tx); }
+}
+.our-track.on b { color: var(--lamp); }
+#ytList .note { padding: 16px 8px; color: var(--tx2); }
+#navMusic #ytAdd { left: 12px; right: 12px; top: auto; bottom: 12px; }
+#navMusic.has #ytAdd { right: 128px; }
+#ytAdd::before { content: ""; position: absolute; z-index: -1; inset: -8px -116px -12px -12px; background: var(--s1); } /* список уходит под поле, а не сквозь него */
+#navMusic #ytVolBox { left: auto; right: 20px; top: auto; bottom: 12px; display: flex; align-items: center; gap: 8px; width: 96px; height: 48px; color: var(--tx2); }
+/* звук без видео: плеер отрисован, но невидим */
+#ytPanel { position: fixed; left: 0; bottom: 0; z-index: -1; opacity: 0; pointer-events: none; }
+#ytPlayer { width: 320px; height: 180px; }
+#ytPlayer iframe { width: 100%; height: 100%; border: 0; }
+
+/* ---------- монеты: плашка у своего лица, пока летят ---------- */
+#coinPill { position: fixed; z-index: var(--z-toast); display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 16px); height: 40px; padding: 0 16px 0 12px; border-radius: 20px; background: var(--s3); font-weight: 700; white-space: nowrap; pointer-events: none; }
+#coinPill small { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--tx2); font-size: 13px; font-weight: 500; }
+.coin-ico { color: var(--lamp); }
+.coin-n { font-variant-numeric: tabular-nums; }
+#myCoins .coin-n { margin-left: auto; }
+.roll-slot { position: relative; display: inline-block; height: 20px; overflow: hidden; vertical-align: bottom; } /* прокрутка цифр, coins.js */
+.roll-slot > span { display: block; }
+.roll-slot > .roll-old { inset: 0; }
+.coin-fly { position: fixed; left: 0; top: 0; z-index: var(--z-toast); width: 16px; height: 16px; border-radius: 50%; background: var(--lamp); pointer-events: none; }
+
+/* ---------- настройки и новости: панель сбоку, сцена рядом остаётся видна ---------- */
+.dlg.side { background: none; overflow: hidden; place-items: start end; opacity: 1; transition: background-color .2s; }
+.dlg.side.left { place-items: start; }
+.dlg.side .dlg-card { display: flex; flex-direction: column; gap: 0; width: min(400px, 100%); max-height: calc(100dvh - 32px); padding: 0; overflow: hidden; transform: none; clip-path: var(--closed); transition: clip-path var(--move-t) var(--move); }
+.dlg.side.open .dlg-card { clip-path: inset(0 round var(--r)); }
+/* сама поверхность непрозрачна с первого кадра: она продолжает меню, из которого выросла; проявляется только её содержимое */
+.dlg.side .dlg-card > * { opacity: 0; transition: opacity .12s; }
+.dlg.side.open .dlg-card > * { opacity: 1; transition: opacity .22s .06s; }
+.pop .mi:focus-visible { outline-offset: -2px; }
+.dlg.side h2 { padding: 20px 64px 16px 28px; font-size: 20px; line-height: 24px; }
+.dlg.side .dlg-x { top: 12px; right: 12px; }
+.side-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 12px; scrollbar-width: thin; scrollbar-color: var(--s3) transparent; }
+#settingsModal h3 { padding: 24px 16px 8px; font: 600 13px/16px var(--font); letter-spacing: 0; color: var(--tx2); }
+.grp { padding: 4px 0; border-radius: var(--r-row); background: var(--s2); }
+.grp:not(:has(> :not([hidden]))) { display: none; }
+.grp > :is(.sw, .row) { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 48px; padding: 0 16px; text-align: left; font-weight: 500; }
+.grp .sw input:not(:checked) { background: color-mix(in srgb, var(--s3), var(--tx) 14%); }
+.grp > .row > span:first-child { flex: 1; }
+.grp > .row > input { flex: 1.6; min-width: 0; height: 48px; padding: 0; border: 0; outline: 0; background: none; color: var(--tx2); text-align: right; text-overflow: ellipsis; }
+.grp > .row > input:focus { color: var(--tx); }
+.grp > button.row, #hookBtn, .grp .sw { transition: background-color .12s; }
+@media (hover: hover) { .grp > button.row:hover { background: var(--s3); } }
+.grp.bad { margin-top: 32px; }
+.grp.bad .row { color: var(--bad); }
+@media (hover: hover) { .grp.bad > button.row:hover { background: color-mix(in srgb, var(--s2), var(--tx) 4%); } } /* на s3 красному не хватает контраста */
+.grp.bad .row.really { font-weight: 700; }
+.grp .saved { animation: saved 1.2s; }
+@keyframes saved { 30%, 60% { color: var(--lamp); } }
+#accountBox { display: flex; align-items: center; gap: 18px; padding: 12px; }
+#accountBox .ava { width: 48px; height: 48px; font-size: 20px; }
+#nickField, #meName { flex: 1; min-width: 0; }
+#accountBox :is(#setNick, #meName) { font: 700 17px/24px var(--font); }
+#setNick { width: 100%; height: 48px; padding: 0; border: 0; outline: 0; background: none; text-overflow: ellipsis; }
+#accountBox .bt { background: var(--s3); }
+@media (hover: hover) { #accountBox .bt:hover { background: color-mix(in srgb, var(--s3), var(--tx) 8%); } }
+/* кружок — сама тема: зал и свет её же цветов (data-pal на кнопке) */
+#pals { display: flex; margin-right: -6px; }
+#pals button { width: 34px; height: 40px; display: grid; place-items: center; }
+#pals button::before { content: ""; width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle, var(--lamp) 34%, var(--hall) 38%); box-shadow: 0 0 0 1px var(--s4); transition: box-shadow .16s; }
+#pals button.on::before { box-shadow: 0 0 0 2px var(--s1), 0 0 0 4px #FFF; }
+/* раскрывается внутри группы: одиночное движение высоты вне прокрута */
+.grp .fold { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--ui-t) var(--ui), visibility 0s .3s; }
+.grp .fold.on { grid-template-rows: 1fr; visibility: inherit; transition: grid-template-rows var(--ui-t) var(--ui), visibility 0s; }
+.grp .fold > div { display: grid; gap: 8px; min-height: 0; overflow: hidden; padding: 0 12px; }
+.grp .fold.on > div { padding-bottom: 8px; }
+.grp .pick { background: var(--s1); }
+.grp .pick button { flex: 1 1 auto; padding: 0 8px; font-size: 13px; }
+#srcSeg button { padding: 0 12px; }
+#srcCtl { padding-right: 8px; }
+#fGenres { display: flex; flex-wrap: wrap; gap: 6px; }
+#fGenres .chip { min-height: 40px; padding: 0 14px; border-radius: 20px; background: var(--s1); font-size: 13px; font-weight: 600; }
+#fGenres .chip.on { background: var(--lamp); color: var(--on-lamp); }
+#filtersBody.locked > div { opacity: .45; pointer-events: none; }
+.side .note { padding: 0 4px; color: var(--tx2); font-size: 13px; line-height: 18px; }
+#hookBtn svg { color: var(--tx2); transition: rotate var(--ui-t) var(--ui); }
+#hookBtn[aria-expanded="true"] svg { rotate: 180deg; }
+
+#newsBody { padding: 0 28px 16px; }
+#newsBody summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; font-weight: 600; cursor: pointer; list-style: none; }
+#newsBody summary::-webkit-details-marker { display: none; }
+#newsBody summary svg { color: var(--tx2); transition: rotate var(--ui-t) var(--ui); }
+#newsBody [open] > summary svg { rotate: 180deg; }
+#newsBody details details summary { font-weight: 500; }
+#newsBody ul { margin: 0; padding: 0 0 16px; display: grid; gap: 12px; list-style: none; color: var(--tx2); }
+#newsBody > ul { gap: 16px; padding: 8px 0 24px; color: var(--tx); font-size: 17px; line-height: 24px; }
+
+/* ---------- первый вход ---------- */
+#nameForm { width: min(360px, 100%); justify-items: center; padding: 32px 24px 24px; text-align: center; }
+#nameForm h2 { padding: 0; }
+#nameForm > :is(.with-go, .bt) { width: 100%; }
+#nameForm .discord-login { min-height: 48px; border-radius: var(--r-row); }
+#nameFace { width: 72px; height: 72px; }
+#nameFace .ava { width: 72px; height: 72px; font-size: 32px; transition: background-color .3s; }
+
+/* ---------- мелочи поверх страницы ---------- */
+#tip { position: fixed; z-index: var(--z-tip); max-width: 280px; padding: 8px 12px; border-radius: 12px; background: var(--s3); font-size: 13px; line-height: 18px; pointer-events: none; }
+.toasts { top: 84px; bottom: auto; } /* под капсулой: снизу они закрывали название фильма */
+.toast { --shift: -6px; }
+.toast.lite-hint { display: flex; align-items: center; gap: 16px; padding: 8px 8px 8px 20px; border-radius: 28px; pointer-events: auto; }
+
+/* ---------- телефон ---------- */
+@media (max-width: 767px) {
+  .tl { left: 8px; top: 12px; }
+  .tr { right: 4px; top: 12px; gap: 0; }
+  .cb { padding: 0 10px; }
+  #talkBtn, #funBtn { padding: 0; }
+  #people { gap: 6px; }
+  #roomBtn { padding: 0 8px; }
+  #roomTitle { max-width: calc(100vw - 222px - 38px * var(--faces, 1)); }
+  body:has(#giftBtn:not([hidden])) #roomTitle { max-width: calc(100vw - 266px - 38px * var(--faces, 1)); }
+  #musicBtn .w { display: none; } #musicBtn .s { display: inline; }
+  .br { bottom: 16px; }
+  .toasts { top: 132px; }
+  #filmsBtn { padding: 0 12px 0 16px; }
+  #addOpenBtn { width: 48px; }
+  /* меню закрывает верх не целиком: то, от чего торчал бы обрезок, гаснет */
+  body:has(#roomMenu.open) :is(.capsule, #people), body:has(:is(#funMenu, #peopleMenu).open) :is(.capsule, .tl) { opacity: 0; }
+  /* реакции и чат — лист снизу, над клавиатурой (--kb) */
+  #talkMenu { position: fixed; top: auto; left: 8px; right: 8px; bottom: calc(8px + var(--kb, 0px)); width: auto; clip-path: none; transform: translateY(calc(100% + 24px)); transition: transform var(--ui-t) var(--ui); }
+  #talkMenu.open { clip-path: none; transform: none; }
+  /* лист снизу угла не касается: кнопки остаются. Строка об авторе уходит: лицо торчало бы из-за края листа */
+  .tr:has(#talkMenu.open) > *, .tr #talkBtn[aria-expanded="true"] > * { opacity: 1; pointer-events: auto; }
+  body:has(#talkMenu.open) #nowMeta { opacity: 0; }
+  #reactBar button { width: auto; }
+  /* в полосе тесно: остаётся пауза, «следующий» — в открытом плеере */
+  #navMusic:not(.open) #ytNext { visibility: hidden; opacity: 0; }
+  #navMusic:not(.open) #ytToggle { transform: translate(calc(var(--end) - 50px), calc(var(--y) + 6px)) scale(.786); }
+  #navMusic:not(.open) #ytTitle { max-width: calc((var(--end) - 116px) / .75); }
+  #navMusic:not(.open) #ytBy { max-width: calc((var(--end) - 116px) / .867); }
+  #navMusic:not(.open):has(#ytUnmute:not([hidden])) :is(#ytTitle, #ytBy) { visibility: hidden; }
+  #navMusic.open { bottom: calc(var(--m) + var(--kb, 0px)); }
+  /* настройки и новости — листом снизу */
+  .dlg.side, .dlg.side.left { padding: 0; place-items: end stretch; }
+  .dlg.side.open { background: rgba(0, 0, 0, .6); }
+  .dlg.side .dlg-card { width: 100%; max-height: calc(100dvh - 68px); padding-top: 8px; border-radius: var(--r) var(--r) 0 0; clip-path: none; transform: translateY(100%); transition: transform var(--ui-t) var(--ui); }
+  .dlg.side.open .dlg-card { clip-path: none; transform: none; }
+  .dlg.side .dlg-x { top: 20px; }
+}

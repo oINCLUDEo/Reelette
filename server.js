@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 
 loadEnv(path.join(__dirname, '.env'));
 
@@ -11,6 +12,10 @@ const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'rooms.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const CHANGELOG = path.join(__dirname, 'CHANGELOG.md');
+// номер последней записи «Что нового»: по нему страница решает, качать ли сам список
+let newsId = '';
+try { newsId = (fs.readFileSync(CHANGELOG, 'utf8').match(/^## (\d{4}-\d{2}-\d{2}\S*)/m) || [])[1] || ''; } catch {}
 const KP_KEY = process.env.KINOPOISK_API_KEY || '';
 const TMDB_KEY = process.env.TMDB_API_KEY || '';
 const PROVIDER = (process.env.MOVIE_PROVIDER || (KP_KEY ? 'kinopoisk' : TMDB_KEY ? 'tmdb' : 'none')).toLowerCase();
@@ -38,8 +43,10 @@ function saveProfiles() {
   }, 300);
 }
 const PROFILE_GRADS = ['sunset', 'neon', 'gold', 'ice', 'rainbow'];
-const PROFILE_EFFECTS = ['none', 'glow', 'shimmer', 'pulse', 'glitch', 'wave', 'flicker', 'rainbow', 'gold', 'aurora']; // gold, aurora — из магазина
-const PROFILE_FRAMES = ['none', 'accent', 'neon', 'gold', 'rainbow', 'fire', 'ice', 'toxic', 'holo', 'plasma', 'crown']; // plasma, crown — из магазина
+const PROFILE_EFFECTS = ['none', 'glow', 'shimmer', 'pulse', 'glitch', 'wave', 'flicker', 'rainbow', 'gold', 'aurora', 'frost']; // gold, aurora — за монеты, frost дарят
+const PROFILE_FRAMES = ['none', 'accent', 'neon', 'gold', 'rainbow', 'fire', 'ice', 'toxic', 'holo', 'plasma', 'crown', 'garland']; // plasma, crown — за монеты, garland дарят
+const PROFILE_FINISHES = ['none', 'gold', 'foil', 'neon', 'frost']; // отделка постеров человека на кольце
+const PROFILE_EXITS = ['none', 'confetti', 'petals', 'sparks', 'lights', 'glitch', 'snow']; // что происходит на сцене, когда выпал его фильм
 const PROFILE_BANNERS = ['none', 'aurora', 'sunset', 'ocean', 'ember', 'night', 'live', 'stars'];
 const PROFILE_FONTS = ['default', 'unbounded', 'pixel', 'pacifico', 'russo'];
 const PROFILE_ICONS = ['', '👑', '🔥', '⭐', '🎤', '🎬', '💀', '👾', '🐸', '🌙', '⚡', '🍿', '🦄', '🎧'];
@@ -58,6 +65,8 @@ function cleanProfile(b) {
     color: /^#[0-9a-f]{6}$/i.test(c) || (c.startsWith('grad:') && PROFILE_GRADS.includes(c.slice(5))) ? c : '',
     effect: PROFILE_EFFECTS.includes(b.effect) ? b.effect : 'none',
     frame: PROFILE_FRAMES.includes(b.frame) ? b.frame : 'none',
+    finish: PROFILE_FINISHES.includes(b.finish) ? b.finish : 'none',
+    exit: PROFILE_EXITS.includes(b.exit) ? b.exit : 'none',
     banner: PROFILE_BANNERS.includes(b.banner) ? b.banner : 'none',
     font: PROFILE_FONTS.includes(b.font) ? b.font : 'default',
     icon: PROFILE_ICONS.includes(b.icon) ? b.icon : '',
@@ -86,14 +95,24 @@ function loadEnv(file) {
   }
 }
 
+// караоке и «Угадай мелодию» выключены, код и стили целы. Включить: здесь true и снять hidden с #karaokeBtn и #quizBtn (room.html)
+const PARTY = false;
+
 // ---------- хранилище ----------
 let rooms = {};
 try { rooms = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { rooms = {}; }
 for (const r of Object.values(rooms)) {
-  r.spin = null; r.plan = null; r.quiz = null; r.gameSpin = null; r.gameSeries = null;
+  r.spin = null; r.plan = null; r.quiz = null; r.gameSpin = null; r.gameSeries = null; r.premiere = null;
   delete r.duel; // дуэль убрана из сайта
+  if (!PARTY) r.karaoke = false;
   if (r.music?.quiz) r.music = null;
   for (const h of r.history || []) { h.hid ||= crypto.randomBytes(4).toString('hex'); h.ratings ||= {}; }
+  // статусов у игр больше нет: пройденные и заброшенные убраны из предложений, остальные — обычные
+  for (const g of r.games || []) {
+    if (g.status === 'done' || g.status === 'dropped') g.off = true;
+    delete g.status;
+    g.wants ||= []; g.skips ||= [];
+  }
 }
 
 let saveTimer = null;
@@ -104,7 +123,7 @@ function save() {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       const tmp = DATA_FILE + '.tmp';
       const out = {};
-      for (const [id, r] of Object.entries(rooms)) out[id] = { ...r, spin: null, plan: null, quiz: null, gameSpin: null, gameSeries: null };
+      for (const [id, r] of Object.entries(rooms)) out[id] = { ...r, spin: null, plan: null, quiz: null, gameSpin: null, gameSeries: null, premiere: null };
       fs.writeFileSync(tmp, JSON.stringify(out));
       fs.renameSync(tmp, DATA_FILE);
     } catch (e) {
@@ -137,6 +156,8 @@ setInterval(backup, 3600 * 1000).unref(); // проверка раз в час: 
 const MSK = 3 * 3600e3;
 const monthOf = t => new Date(t + MSK).toISOString().slice(0, 7);
 const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
+// статистика нескольких месяцев вместе: числа складываются, вложенное — по ключам, названия берутся последние
+const addStats = (a, b) => { for (const [k, v] of Object.entries(b)) a[k] = typeof v === 'number' ? (a[k] || 0) + v : v && typeof v === 'object' ? addStats(a[k] || {}, v) : v; return a; };
 function monthStats(r) {
   r.stats ||= {};
   const m = monthOf(Date.now());
@@ -163,6 +184,7 @@ function publicState(r) {
     id: r.id, name: r.name, createdAt: r.createdAt, owner: ownerKey(r),
     films: r.films, history: r.history, eliminated: r.eliminated,
     angle: r.angle, hasWebhook: Boolean(r.webhook), spin: r.spin, series: runtime(r).series,
+    premiere: r.premiere || null, filmYear: filmYear(r),
     filters: r.filters || cleanFilters({}),
     rules: { votes: VOTES_PER_PERSON, points: VOTE_POINTS, cap: VOTE_CAP },
     fair: r.fair !== false, modifiers: r.mods || {},
@@ -177,10 +199,10 @@ function publicState(r) {
     elimActive: r.eliminated.length > 0 || runtime(r).series,
     karaoke: Boolean(r.karaoke), perfs: (r.perfs || []).slice(0, 40),
     hits: r.hits || [], reacts: r.reacts || {}, profiles,
-    coins: coinBalances(), owned: ownedMap(), shop: SHOP, bets: Object.entries(r.bets || {}).map(([pid, bt]) => ({ pid, ...bt })),
-    games: r.games || [], gameSpin: r.gameSpin || null, gameAngle: r.gameAngle || 0, gameHistory: r.gameHistory || [],
+    coins: coinBalances(), owned: ownedMap(), shop: SHOP, giftDay: giftSeason() ? giftDays() : null, bets: Object.entries(r.bets || {}).map(([pid, bt]) => ({ pid, ...bt })),
+    games: r.games || [], party: gameParty(r), gameSpin: r.gameSpin || null, gameAngle: r.gameAngle || 0, gameHistory: r.gameHistory || [],
     // победителя серии не отдаём: только кто в ней и кто уже вылетел
-    gameSeries: r.gameSeries ? { ids: r.gameSeries.ids, out: r.gameSeries.out } : null,
+    gameSeries: r.gameSeries ? { ids: r.gameSeries.ids, out: r.gameSeries.out, party: r.gameSeries.party } : null,
   };
 }
 
@@ -325,7 +347,7 @@ function broadcast(roomId, msg) {
 function presence(roomId) {
   const seen = new Map();
   for (const c of clients.get(roomId) || []) if (!seen.has(c.cid)) seen.set(c.cid, { name: c.name, avatar: c.avatar, pid: c.pid });
-  broadcast(roomId, { type: 'presence', people: [...seen.values()] });
+  if (rooms[roomId]) broadcast(roomId, { type: 'presence', people: [...seen.values()], party: gameParty(rooms[roomId]) });
 }
 // ---------- монеты: общие для всех комнат, data/wallets.json. Только у вошедших через Discord (pid «d…»):
 // у гостя профиль живёт в браузере, монеты легко потерять и накрутить. Капают сами за участие, с потолком за день;
@@ -416,13 +438,26 @@ const SHOP = {
   'frame:crown': { price: 80, name: 'Рамка «Корона»' },
   'fx:gold': { price: 60, name: 'Эффект ника «Золото»' },
   'fx:aurora': { price: 60, name: 'Эффект ника «Аврора»' },
+  'finish:gold': { price: 100, name: 'Отделка «Золото»' },
+  'finish:foil': { price: 160, name: 'Отделка «Фольга»' },
+  'finish:neon': { price: 120, name: 'Отделка «Неон»' },
+  'exit:sparks': { price: 80, name: 'Выход «Искры»' },
+  'exit:lights': { price: 120, name: 'Выход «Прожекторы»' },
+  'exit:glitch': { price: 100, name: 'Выход «Помехи»' },
 };
+// подарки под Новый год: раз в московские сутки, порядок у всех один — вещи (их не купить) и монеты мимо дневного потолка
+const GIFT_ITEMS = { 'frame:garland': 'Рамка «Гирлянда»', 'exit:snow': 'Выход «Снегопад»', 'finish:frost': 'Отделка «Иней»', 'fx:frost': 'Эффект ника «Иней»' };
+const GIFTS = ['frame:garland', 20, 30, 'exit:snow', 40, 25, 'finish:frost', 30, 'fx:frost', 50], GIFT_MORE = 20;
+const giftSeason = () => process.env.SEASON === '1' || (d => d >= '12-15' || d <= '01-14')(mskDay().slice(5));
+const giftDays = () => Object.fromEntries(Object.entries(wallets).filter(([, w]) => w.gift).map(([pid, w]) => [pid, w.gift.day]));
 const owns = (pid, item) => Boolean(wallets[pid]?.owned?.includes(item));
 const ownedMap = () => Object.fromEntries(Object.entries(wallets).filter(([, w]) => w.owned?.length).map(([pid, w]) => [pid, w.owned]));
-// платные рамки и эффекты без покупки и баннер без покупки не сохраняются: остаётся бесплатный вариант
+// вещи, которых у человека нет, и баннер без покупки не сохраняются: остаётся бесплатный вариант
 function paidOnly(pid, p) {
-  if (!owns(pid, 'frame:' + p.frame) && SHOP['frame:' + p.frame]) p.frame = 'none';
-  if (!owns(pid, 'fx:' + p.effect) && SHOP['fx:' + p.effect]) p.effect = 'none';
+  for (const [kind, field] of [['frame', 'frame'], ['fx', 'effect'], ['finish', 'finish'], ['exit', 'exit']]) {
+    const key = `${kind}:${p[field]}`;
+    if ((SHOP[key] || GIFT_ITEMS[key]) && !owns(pid, key)) p[field] = 'none';
+  }
   if (p.cover?.video && !owns(pid, 'coverLive')) p.cover = null;
   if (p.cover && !owns(pid, 'cover') && !owns(pid, 'coverLive')) p.cover = null;
   return p;
@@ -463,7 +498,7 @@ function pickWeighted(list, weights) {
 
 // Темп выбывания: пока фильмов много, колесо крутится быстро, с каждым порогом дольше, финал самый долгий.
 // n — сколько фильмов на колесе перед прокрутом; pause — пауза серии после прокрута; intro — заставка «Финал» перед ним
-// (рулетка из фильмов вечера, строки, «Финал» с выдержкой и переход в колесо — app.js showFinale, FIN_LEN).
+// (рулетка из фильмов вечера, строки, «Финал» с выдержкой и переход в колесо — modes/show.js showFinale, FIN_LEN).
 function elimPace(n) {
   if (n <= 2) return { stage: 'final', duration: 20, turns: 15, pause: 0, intro: 12.5 };
   if (n === 3) return { stage: 'semi', duration: 14, turns: 11, pause: 3 };
@@ -595,10 +630,12 @@ function recordWin(r, film, mode) {
   r.mods ||= {};
   delete r.mods[author];
   for (const h of r.history) if (personOf(h.film) === author) h.src = false;
-  r.history.unshift({ hid: crypto.randomBytes(4).toString('hex'), at: Date.now(), mode, film: { ...film }, ratings: {}, src: true });
+  r.history.unshift({ hid: crypto.randomBytes(4).toString('hex'), at: Date.now(), mode, film: { ...film }, ratings: {}, src: true, was: [...new Set([...(clients.get(r.id) || [])].map(c => c.pid))].slice(0, 40) }); // was — кто был на связи: билеты в профиле
   // фильм выбран: голоса за него возвращаются людям (в истории остаётся, кто его хотел)
   const live = r.films.find(x => x.id === film.id);
   if (live) live.votes = [];
+  // старше MAX_HISTORY — в r.past: страницам не рассылается, нужна только итогам
+  r.past = [...r.history.slice(MAX_HISTORY).map(h => ({ ...h, film: { ...h.film, overview: '' } })), ...(r.past || [])].slice(0, 1000);
   r.history = r.history.slice(0, MAX_HISTORY);
   // монеты: автору выпавшего фильма и всем вошедшим через Discord, кто был в комнате
   earn(author, COIN.myWin, 'Выпал ваш фильм');
@@ -606,11 +643,12 @@ function recordWin(r, film, mode) {
   if (r.webhook) postWebhook(r, film).catch(e => console.warn('webhook:', e.message));
 }
 
-// ---------- итоги месяца: факты для историй (app.js openRecap). Факт попадает в итоги, только если для него хватает данных.
-// Из истории — фильмы, оценки, авторы, жанры, время выбора; из r.stats — прокруты, вылеты, реакции, чат, музыка ----------
-function recap(r, month) {
-  const st = r.stats?.[month] || {};
-  const wins = r.history.filter(h => monthOf(h.at) === month).sort((x, y) => x.at - y.at);
+// ---------- итоги месяца: факты для историй (modes/recap.js openRecap). Факт попадает в итоги, только если для него хватает данных.
+// Из истории — фильмы, оценки, авторы, жанры, время выбора; из r.stats — прокруты, вылеты, реакции, чат, музыка.
+// period — месяц '2026-11' или год '2026': к году добавляется то, что нужно «Фильму года» (yearFacts) ----------
+function recap(r, period) {
+  const st = Object.entries(r.stats || {}).filter(([m]) => m.startsWith(period)).reduce((a, [, s]) => addStats(a, s), {});
+  const wins = [...r.history, ...(r.past || [])].filter(h => monthOf(h.at).startsWith(period)).sort((x, y) => x.at - y.at);
   const names = { ...(st.names || {}) };
   const card = f => ({ id: f.id, title: f.title, year: f.year || '', poster: f.poster || '', runtime: f.runtime || 0, pid: personOf(f), source: f.source || '' });
   const avg = a => a.reduce((s, x) => s + x, 0) / a.length;
@@ -723,7 +761,57 @@ function recap(r, month) {
     out.music = { plays, track: { vid: tracks[0][0], title: tracks[0][1].title, author: tracks[0][1].author, n: tracks[0][1].n }, dj: dj ? { name: dj[0], n: dj[1] } : null };
   }
   out.names = names;
-  return out;
+  return period.length === 4 ? Object.assign(out, yearFacts(r, { st, wins, rated, given, byAuthor, out, card })) : out;
+}
+
+// ---------- «Фильм года» (modes/premiere.js): главные роли, номинанты, музыка и сцена после титров ----------
+function yearFacts(r, { st, wins, rated, given, byAuthor, out, card }) {
+  const { names } = out, djs = {}, rx = {};
+  for (const [name, n] of Object.entries(st.djs || {})) { const pid = Object.keys(names).find(p => names[p] === name); if (pid) bump(djs, pid, n); } // музыку помним по имени
+  for (const [pid, k] of Object.entries(st.reacts || {})) for (const n of Object.values(k)) bump(rx, pid, n);
+  // сколько вечеров человек был с нами: h.was (recordWin), а в старых записях — автор и все, кто оценил
+  const been = {};
+  for (const h of wins) for (const pid of new Set([personOf(h.film), ...Object.keys(h.ratings || {}), ...(h.was || [])])) if (names[pid]) bump(been, pid);
+  // у человека одна роль, двух одинаковых нет. Первые три — только тому, кто в них правда первый; остальные говорят просто число,
+  // поэтому, если первый занят другой ролью, достаются следующему
+  const only = x => (x ? { [x.pid]: x.avg } : {});
+  const roles = [['villain', only(out.critic), 0], ['kind', only(out.kind), 0], ['director', only(out.taste), 0],
+    ['king', byAuthor, 2], ['hand', st.spinners || {}, 3], ['composer', djs, 3], ['voice', rx, 10], ['teller', st.chat || {}, 5]]
+    .map(([role, by, min]) => ({ role, top: Object.entries(by).filter(([pid, n]) => been[pid] && n >= min).sort((x, y) => y[1] - x[1]) }));
+  const cast = new Map();
+  const give = (x, [pid, n] = []) => { if (pid && !x.used && !cast.has(pid)) { x.used = true; cast.set(pid, { role: x.role, n }); } };
+  for (const x of roles) give(x, x.top[0]);
+  for (const x of roles) give(x, x.top.find(([pid]) => !cast.has(pid)));
+  // номинанты: лучшие средние, хотя бы по две оценки; таких нет — по одной
+  const by = min => rated.filter(x => x.rs.length >= min).sort((x, y) => y.avg - x.avg || y.rs.length - x.rs.length || y.h.at - x.h.at), two = by(2);
+  // после титров: кто чаще проигрывал финал и всё ещё на колесе, иначе кто дольше всех ждёт (от двух недель)
+  const seen = watchedIds(r), live = r.films.filter(f => !seen.has(f.id)), lost = f => st.outs?.[f.id]?.final || 0;
+  const second = [...live].sort((x, y) => lost(y) - lost(x))[0], old = live.filter(f => f.addedAt < Date.now() - 14 * 864e5).sort((x, y) => x.addedAt - y.addedAt)[0];
+  return {
+    cast: Object.entries(been).sort((x, y) => y[1] - x[1]).map(([pid]) => ({ pid, ...(cast.get(pid) || { role: '', n: byAuthor[pid] || 0 }) })),
+    nominees: (two.length > 1 ? two : by(1)).slice(0, 5).map(x => ({ ...card(x.h.film), avg: x.avg })),
+    tracks: Object.values(st.tracks || {}).sort((x, y) => y.n - x.n).slice(0, 5).map(t => ({ title: t.title, author: t.author })),
+    next: second && lost(second) > 1 ? { ...card(second), lost: lost(second) } : old ? { ...card(old), since: old.addedAt } : null,
+  };
+}
+// год, фильм о котором можно смотреть: с 20 декабря и весь январь (в январе — о прошлом), если выбрали хотя бы три фильма.
+// SEASON=1 в окружении — в любой день, для проверки
+function filmYear(r) {
+  const [y, m, d] = new Date(Date.now() + MSK).toISOString().slice(0, 10).split('-').map(Number), year = String(m === 1 ? y - 1 : y);
+  return (m === 1 || (m === 12 && d >= 20) || process.env.SEASON === '1') && r.history.filter(h => monthOf(h.at).startsWith(year)).length >= 3 ? year : '';
+}
+// общий показ: в памяти, все сцены клиенты считают от at. data — итоги на момент старта: оценка посреди показа не сдвинет сцены у опоздавших
+function startPremiere(r, { by, pid, len }) {
+  const rt = runtime(r), year = filmYear(r);
+  rt.film = { year, ...recap(r, year) };
+  const p = r.premiere = { year, at: Date.now() + 1500, by, pid, len: Math.min(150, Math.max(30, num(len, 90))) };
+  rt.filmEnd = setTimeout(() => { if (r.premiere === p) stopPremiere(r); }, 1500 + p.len * 1000);
+  pushState(r);
+}
+function stopPremiere(r) {
+  const rt = runtime(r);
+  clearTimeout(rt.filmEnd); rt.film = null; r.premiere = null;
+  pushState(r);
 }
 
 async function postWebhook(r, film) {
@@ -1426,11 +1514,13 @@ async function proxyImage(res, raw) {
   }
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.ttf': 'font/ttf', '.mp3': 'audio/mpeg' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.ttf': 'font/ttf', '.mp3': 'audio/mpeg', '.md': 'text/markdown; charset=utf-8' };
 
+const wantsGzip = res => /\bgzip\b/.test(res.req.headers['accept-encoding'] || '');
 function json(res, code, body) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(body));
+  const text = JSON.stringify(body), head = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' };
+  if (text.length < 1400 || !wantsGzip(res)) { res.writeHead(code, head); return res.end(text); } // мелочь и так помещается в один пакет
+  zlib.gzip(text, (err, buf) => { res.writeHead(code, err ? head : { ...head, 'Content-Encoding': 'gzip' }); res.end(err ? text : buf); });
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -1439,12 +1529,26 @@ function readBody(req) {
     req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}); } catch { reject(new Error('bad json')); } });
   });
 }
+// Файл отдаётся с меткой (размер и время правки): у кого он уже есть, тот получает 304 без тела.
+// Текст и шрифты сжимаются один раз и лежат в памяти, пока метка та же. Поток событий комнаты (SSE) сюда не попадает и не сжимается
+const packed = new Map(); // путь → { tag, body }
+function sendFile(res, p) {
+  const st = fs.statSync(p, { throwIfNoEntry: false });
+  if (!st?.isFile()) return false;
+  const ext = path.extname(p), tag = `${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}`;
+  const zip = /^\.(html|js|css|svg|md|ttf|webmanifest)$/.test(ext) && wantsGzip(res);
+  const head = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding', ETag: `"${tag}${zip ? '-gz' : ''}"` };
+  // includes, а не равенство: прокси может дописать к метке свой хвост
+  if ((res.req.headers['if-none-match'] || '').includes(tag)) { res.writeHead(304, head); res.end(); return true; }
+  if (!zip) { res.writeHead(200, head); fs.createReadStream(p).pipe(res); return true; }
+  if (packed.get(p)?.tag !== tag) packed.set(p, { tag, body: zlib.gzipSync(fs.readFileSync(p), { level: 9 }) });
+  res.writeHead(200, { ...head, 'Content-Encoding': 'gzip' });
+  res.end(packed.get(p).body);
+  return true;
+}
 function serveStatic(res, file) {
   const p = path.join(PUBLIC_DIR, file);
-  if (!p.startsWith(PUBLIC_DIR) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) return false;
-  res.writeHead(200, { 'Content-Type': MIME[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-  fs.createReadStream(p).pipe(res);
-  return true;
+  return p.startsWith(PUBLIC_DIR + path.sep) && sendFile(res, p);
 }
 
 function makeFilm(b, addedBy, addedById) {
@@ -1467,7 +1571,6 @@ const norm = s => s.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/g
 
 // ---------- игры: список комнаты «Во что играем» (public/games.html), данные из магазина Steam, ключ не нужен ----------
 const MAX_GAMES = 300;
-const GAME_STATUSES = ['want', 'playing', 'done', 'dropped'];
 const STEAM = 'https://store.steampowered.com/api';
 async function steamJSON(u) {
   const r = await fetch(u, { headers: { 'User-Agent': 'Reelette' }, signal: AbortSignal.timeout(8000) });
@@ -1545,11 +1648,30 @@ async function steamLive(g) {
   if (d?.response?.result === 1) g.live = d.response.player_count;
   g.liveAt = Date.now();
 }
+// Сколько человек могут играть вместе: Steam этого не говорит, а у PCGamingWiki есть таблица сетевой игры (по сети, потом
+// по локальной, потом за одним экраном). Страницу игры из Steam ищем по названию и сверяем номер: короткий путь api/appid.php
+// закрыт проверкой на робота, обычный API открыт. 0 — неизвестно, такая игра подходит любому составу
+const PLAYERS_MS = 30 * 24 * 3600e3;
+async function pcgwPlayers(g) {
+  const wiki = g.url?.match(/pcgamingwiki\.com\/wiki\/(.+)/)?.[1];
+  if (!g.appid && !wiki) return 0;
+  const title = (wiki ? decodeURIComponent(wiki).replace(/_/g, ' ') : g.title.replace(/[®™©]/g, '').replace(/’/g, "'")).replace(/\|/g, ' ').trim();
+  const field = (t, k) => (t.match(new RegExp(`^\\|\\s*${k}\\s*=(.*)$`, 'mi'))?.[1] || '').replace(/<!--.*?-->|<ref[^>]*\/>|<ref.*?<\/ref>/g, '').match(/\d+/g) || [];
+  const find = async q => Object.values((await pcgwJSON(`${PCGW}&prop=revisions&rvprop=content&rvslots=main&redirects=1${q}`)).query?.pages || {})
+    .map(p => p.revisions?.[0]?.slots?.main?.['*'] || '')
+    .find(t => t && (wiki || [...field(t, 'steam appid'), ...field(t, 'steam appid side')].includes(String(g.appid))));
+  const t = await find(`&titles=${encodeURIComponent(title)}`) || (!wiki && await find(`&generator=search&gsrnamespace=0&gsrlimit=5&gsrsearch=${encodeURIComponent(title)}`)) || '';
+  for (const k of ['online', 'lan', 'local']) { const n = Math.max(0, ...field(t, `${k} play players`).map(Number)); if (n) return n; }
+  return 0;
+}
 async function enrichGame(g, now = Date.now()) {
-  if (!g.appid) return false;
   let changed = false;
-  if (!g.metaAt || now - g.metaAt > META_MS) { await steamMeta(g); changed = true; }
-  if (!g.liveAt || now - g.liveAt > LIVE_MS) { await steamLive(g); changed = true; }
+  if (g.appid && (!g.metaAt || now - g.metaAt > META_MS)) { await steamMeta(g); changed = true; }
+  if (g.appid && (!g.liveAt || now - g.liveAt > LIVE_MS)) { await steamLive(g); changed = true; }
+  if (!g.playersAt || now - g.playersAt > PLAYERS_MS) {
+    try { g.maxPlayers = await pcgwPlayers(g); g.playersAt = now; } catch { g.playersAt = now - PLAYERS_MS + 3600e3; } // вики не ответила — спросим через час
+    changed = true;
+  }
   return changed;
 }
 // по комнатам по очереди и по одной игре за раз: магазин Steam не любит пачки запросов
@@ -1567,7 +1689,44 @@ async function gameRefresh() {
 }
 setTimeout(gameRefresh, 10e3);
 setInterval(gameRefresh, 5 * 60e3);
-const gameWeight = g => 1 + VOTE_BONUS * Math.min(VOTE_CAP, g.wants.length);
+// Состав: кто играет сегодня. Все, кто на сайте в этой комнате, плюс кого включили руками, минус кого выключили; ручное живёт 8 часов.
+// people — все, кто связан со списком игр, самые частые первыми
+const PARTY_MS = 8 * 3600e3, GONE_MS = 8000, TONIGHT_MS = 12 * 3600e3;
+function gameParty(r) {
+  const by = new Map(), now = Date.now();
+  const add = (p, n) => {
+    if (!p.id) return;
+    const x = by.get(p.id) || { id: p.id, name: '', avatar: '', n: 0 };
+    x.name = p.name || x.name; x.avatar = p.avatar || x.avatar; x.n += n;
+    by.set(p.id, x);
+  };
+  for (const g of r.games || []) { add({ id: g.addedById, name: g.addedBy }, 1); g.wants.forEach(p => add(p, 1)); g.skips.forEach(p => add(p, 1)); }
+  for (const h of r.gameHistory || []) (h.pids || []).forEach(p => add(p, 3));
+  const online = new Set();
+  for (const c of clients.get(r.id) || []) { online.add(c.pid); add({ id: c.pid, name: c.name, avatar: c.avatar }, 0); } // имя и лицо сейчас — самые свежие
+  for (const [pid, at] of runtime(r).gone || []) if (now - at < GONE_MS) online.add(pid);
+  const { on = [], off = [] } = now - (r.party?.at || 0) < PARTY_MS ? r.party : {};
+  const people = [...by.values()].sort((a, b) => b.n - a.n).map(({ id, name, avatar }) => ({ id, name, avatar }));
+  return { people, in: people.map(p => p.id).filter(pid => (online.has(pid) || on.includes(pid)) && !off.includes(pid)) };
+}
+// подходит ли игра составу; то же правило раскладывает её по группам на странице (games.js fitOf)
+const gameWants = (g, party) => g.wants.filter(p => party.includes(p.id)).length;
+const gameFits = (g, party) => !g.off && !g.skips.some(p => party.includes(p.id)) && !(g.maxPlayers || g.players ? party.length > (g.maxPlayers || g.players) : false);
+// из чего выбирать: что хочет состав, самое желанное первым; таких меньше двух — добираем из неотвеченных.
+// Во что сегодня уже играли, второй раз не предлагаем, пока есть из чего выбрать
+function gamePool(r, party) {
+  const today = new Set((r.gameHistory || []).filter(h => Date.now() - h.at < TONIGHT_MS).map(h => h.gid));
+  const all = (r.games || []).filter(g => gameFits(g, party)), fresh = all.filter(g => !today.has(g.id));
+  const list = (fresh.length > 1 ? fresh : all).map(g => ({ g, n: gameWants(g, party), x: crypto.randomInt(1e9) })).sort((a, b) => b.n - a.n || a.x - b.x);
+  const liked = list.filter(x => x.n);
+  return (liked.length > 1 ? liked : list).slice(0, 12).map(x => x.g);
+}
+// вечер в память: во что играли и кто
+function playGame(r, g, by, pids) {
+  const { people } = gameParty(r);
+  r.gameHistory = [{ gid: g.id, title: g.title, by, at: Date.now(), pids: people.filter(p => pids.includes(p.id)) }, ...(r.gameHistory || [])].slice(0, 60);
+}
+const gameWeight = (g, party) => 1 + VOTE_BONUS * Math.min(VOTE_CAP, gameWants(g, party));
 // Серия выбывания для игр — как у фильмов (startSpin/finishSpin): победитель выбран заранее по «Хочу»,
 // сектор на колесе — шанс вылететь, вылетают остальные. Без заставок и глав: страница игр их не показывает.
 function gameStep(r) {
@@ -1575,7 +1734,7 @@ function gameStep(r) {
   if (!S || !rooms[r.id]) return;
   const left = S.ids.map(gid => r.games.find(g => g.id === gid)).filter(g => g && !S.out.includes(g.id));
   if (left.length < 2) return gameWin(r, left[0]);
-  const W = new Map(left.map(g => [g.id, gameWeight(g)]));
+  const W = new Map(left.map(g => [g.id, gameWeight(g, S.party)]));
   // победителя удалили посреди серии — выбираем заново из оставшихся
   if (!left.some(g => g.id === S.winner)) S.winner = pickWeighted(left, W).id;
   const E = elimWeights(r, left, W);
@@ -1603,20 +1762,15 @@ function gameStep(r) {
   }, pace.duration * 1000 + 150);
 }
 function gameWin(r, g) {
-  const by = r.gameSeries?.by || '';
+  const { by = '', party = [] } = r.gameSeries || {};
   r.gameSeries = null;
   if (g) {
-    g.status = 'playing';
     earn(g.addedById, COIN.gameWin, 'Победила ваша игра');
-    r.gameHistory = [{ gid: g.id, title: g.title, by, at: Date.now() }, ...(r.gameHistory || [])].slice(0, 30);
+    playGame(r, g, by, party);
     broadcast(r.id, { type: 'gameResult', game: g, by });
   }
   pushState(r);
 }
-const toggleMark = (list, pid, who, me) => {
-  const i = list.findIndex(v => v.id === pid);
-  if (i >= 0) list.splice(i, 1); else list.push({ id: pid, name: who, avatar: me?.avatar || '' });
-};
 
 async function api(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean).slice(1); // без "api"
@@ -1625,7 +1779,7 @@ async function api(req, res, url) {
   const me = auth.user(req);
   if (parts[0] === 'me') return json(res, 200, { user: me, discord: auth.enabled });
 
-  if (parts[0] === 'config') return json(res, 200, { provider: PROVIDERS.includes(PROVIDER) ? PROVIDER : 'none', providers: PROVIDERS });
+  if (parts[0] === 'config') return json(res, 200, { provider: PROVIDERS.includes(PROVIDER) ? PROVIDER : 'none', providers: PROVIDERS, news: newsId });
 
   if (parts[0] === 'profile' && m === 'POST') {
     const b = await readBody(req);
@@ -1692,7 +1846,7 @@ async function api(req, res, url) {
     return json(res, 201, { id: r.id });
   }
 
-  const r = rooms[parts[1]];
+  const r = Object.hasOwn(rooms, parts[1] ?? '') && rooms[parts[1]]; // не __proto__ и прочее чужое
   if (!r) return json(res, 404, { error: 'Комната не найдена' });
   const sub = parts[2];
 
@@ -1710,7 +1864,13 @@ async function api(req, res, url) {
     queueEnrich(r);
     send(res, { type: 'state', state: publicState(r), now: Date.now() });
     presence(r.id);
-    req.on('close', () => { clients.get(r.id)?.delete(c); presence(r.id); });
+    req.on('close', () => {
+      clients.get(r.id)?.delete(c);
+      // перешёл из комнаты к играм или обновил страницу: из состава игр выходит, только если не вернулся
+      (runtime(r).gone ||= new Map()).set(c.pid, Date.now());
+      presence(r.id);
+      setTimeout(() => { if (rooms[r.id] === r) presence(r.id); }, GONE_MS + 100);
+    });
     return;
   }
 
@@ -1728,6 +1888,7 @@ async function api(req, res, url) {
       r.spinLock = Boolean(b.spinLock);
     }
     if (b.karaoke !== undefined) {
+      if (!PARTY) return json(res, 403, { error: 'Караоке пока выключено' });
       if (r.spin) return json(res, 409, { error: 'Дождитесь конца прокрута' });
       r.karaoke = Boolean(b.karaoke);
       if (r.karaoke && r.music) loadLyrics(r);
@@ -1762,7 +1923,7 @@ async function api(req, res, url) {
   if (!sub && m === 'DELETE') {
     if (ownerKey(r) && !isOwner(r, me, b)) return json(res, 403, { error: 'Удалить комнату может только тот, кто её создал' });
     const rt = runtime(r);
-    clearTimeout(rt.finish); clearTimeout(rt.next); clearTimeout(rt.musicT);
+    clearTimeout(rt.finish); clearTimeout(rt.next); clearTimeout(rt.musicT); clearTimeout(rt.filmEnd);
     runtimes.delete(r.id);
     delete rooms[r.id];
     save();
@@ -1823,6 +1984,7 @@ async function api(req, res, url) {
   if (sub === 'quiz' && m === 'POST') {
     const action = parts[3];
     if (action === 'start') {
+      if (!PARTY) return json(res, 403, { error: 'Игра пока выключена' });
       if (r.spin) return json(res, 409, { error: 'Дождитесь конца прокрута' });
       if (r.quiz && r.quiz.state !== 'final') return json(res, 409, { error: 'Игра уже идёт' });
       const err = startQuiz(r, b, who);
@@ -2204,18 +2366,34 @@ async function api(req, res, url) {
     pushState(r); return json(res, 200, { added, merged, voted, series });
   }
 
-  // покупка в магазине: монеты списываются, вещь остаётся навсегда
+  // покупка вещи: монеты списываются, вещь остаётся навсегда
   if (sub === 'shop' && m === 'POST') {
     const pid = personKey(me, b);
-    if (!coinPid(pid)) return json(res, 403, { error: 'Магазин — для тех, кто вошёл через Discord' });
-    const key = str(b.item, 40), item = SHOP[key];
-    if (!item) return json(res, 404, { error: 'Такого в магазине нет' });
+    if (!coinPid(pid)) return json(res, 403, { error: 'Покупки — для тех, кто вошёл через Discord' });
+    const key = str(b.item, 40), item = Object.hasOwn(SHOP, key) && SHOP[key];
+    if (!item) return json(res, 404, { error: 'Такой вещи нет' });
     const w = wallet(pid);
     if ((w.owned ||= []).includes(key)) return json(res, 409, { error: 'Уже куплено' });
     if (w.bal < item.price) return json(res, 400, { error: `Не хватает монет: нужно ${item.price}` });
     w.owned.push(key);
     move(pid, -item.price, `Покупка: ${item.name}`);
     pushState(r); return json(res, 200, { ok: true });
+  }
+
+  // подарок под Новый год. Монеты кладём молча: их высыпает из коробки сама страница (modes/profile.js)
+  if (sub === 'gift' && m === 'POST') {
+    const pid = personKey(me, b);
+    if (!coinPid(pid)) return json(res, 403, { error: 'Подарки — для тех, кто вошёл через Discord' });
+    if (!giftSeason()) return json(res, 403, { error: 'Подарки бывают под Новый год' });
+    const w = wallet(pid), day = mskDay();
+    if (w.gift?.day === day) return json(res, 409, { error: 'Сегодня подарок уже открыт' });
+    const n = (w.gift?.n || 0) + 1;
+    let g = GIFTS[n - 1] ?? GIFT_MORE;
+    if (typeof g === 'string' && owns(pid, g)) g = GIFT_MORE;
+    w.gift = { day, n };
+    if (typeof g === 'string') (w.owned ||= []).push(g); else w.bal += g;
+    saveWallets(); pushState(r);
+    return json(res, 200, typeof g === 'string' ? { n, item: g, name: GIFT_ITEMS[g] } : { n, coins: g, bal: w.bal });
   }
 
   // ставка на следующий прокрут (на выбывании — на победителя серии): деньги списываются сразу, снять можно до старта
@@ -2301,7 +2479,7 @@ async function api(req, res, url) {
       g = { appid: 0, title, cover: '', url: '', desc: '', genres: [], free: false, price: '', coop: false, online: false, multi: false };
     }
     const pid = personKey(me, b);
-    const game = { id: id(8), ...g, players: 0, status: 'want', addedBy: who, addedById: pid, addedAt: Date.now(), wants: [] };
+    const game = { id: id(8), ...g, addedBy: who, addedById: pid, addedAt: Date.now(), wants: [], skips: [] };
     if (pid) game.wants.push({ id: pid, name: who, avatar: me?.avatar || '' });
     r.games.unshift(game);
     pushState(r);
@@ -2310,31 +2488,48 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true, id: game.id });
   }
 
-  // колесо игр — только выбывание: игры со статусом «Хотим» вылетают по одной, последняя переходит в «Играем»
+  // колесо игр — только выбывание: игры, которые подходят составу, вылетают по одной, в последнюю играем сегодня
   if (sub === 'games' && parts[3] === 'spin' && m === 'POST') {
     if (r.gameSeries) return json(res, 409, { error: 'Колесо уже крутится' });
-    const list = (r.games || []).filter(g => g.status === 'want');
-    if (list.length < 2) return json(res, 400, { error: 'Нужно хотя бы две игры со статусом «Хотим»' });
-    r.gameSeries = { by: who, ids: list.map(g => g.id), out: [], winner: '' };
+    const party = gameParty(r).in, list = gamePool(r, party);
+    if (list.length < 2) return json(res, 400, { error: 'Выбирать не из чего: этому составу подходит меньше двух игр' });
+    r.gameSeries = { by: who, ids: list.map(g => g.id), out: [], winner: '', party };
     gameStep(r);
     return json(res, 200, { ok: true });
+  }
+
+  // кто сегодня играет: включить или выключить человека, для всех
+  if (sub === 'games' && parts[3] === 'party' && m === 'POST') {
+    const { people } = gameParty(r), who1 = str(b.pid, 40);
+    if (!people.some(p => p.id === who1)) return json(res, 404, { error: 'Такого человека здесь нет' });
+    const old = Date.now() - (r.party?.at || 0) < PARTY_MS ? r.party : { on: [], off: [] };
+    const on = old.on.filter(p => p !== who1), off = old.off.filter(p => p !== who1);
+    r.party = { on, off, at: Date.now() };
+    if (gameParty(r).in.includes(who1) !== Boolean(b.in)) (b.in ? on : off).push(who1); // помним только то, что расходится с «кто на сайте»
+    pushState(r); return json(res, 200, { ok: true });
   }
 
   if (sub === 'games' && parts[3]) {
     const g = (r.games || []).find(x => x.id === parts[3]);
     if (!g) return json(res, 404, { error: 'Игра не найдена' });
     const pid = personKey(me, b);
-    if (parts[4] === 'want' && m === 'POST') {
+    // мой ответ: want — «Хочу», skip — «Мимо», пусто — ещё не решил
+    if (parts[4] === 'mark' && m === 'POST') {
       if (!pid) return json(res, 400, { error: 'Не понятно, кто вы' });
-      toggleMark(g.wants, pid, who, me);
+      if (!['', 'want', 'skip'].includes(b.mark)) return json(res, 400, { error: 'Нет такого ответа' });
+      for (const k of ['wants', 'skips']) g[k] = g[k].filter(p => p.id !== pid);
+      if (b.mark) g[b.mark + 's'].push({ id: pid, name: who, avatar: me?.avatar || '' });
+      pushState(r); return json(res, 200, { ok: true });
+    }
+    // «Играем в это»: вечер записывается один раз, повторное нажатие снимает сегодняшнюю запись
+    if (parts[4] === 'play' && m === 'POST') {
+      const tonight = h => h.gid === g.id && Date.now() - h.at < TONIGHT_MS;
+      if (!b.on) r.gameHistory = (r.gameHistory || []).filter(h => !tonight(h));
+      else if (!(r.gameHistory || []).some(tonight)) playGame(r, g, who, gameParty(r).in);
       pushState(r); return json(res, 200, { ok: true });
     }
     if (m === 'PATCH') {
-      if (b.status !== undefined) {
-        if (!GAME_STATUSES.includes(b.status)) return json(res, 400, { error: 'Нет такого статуса' });
-        g.status = b.status;
-      }
-      if (b.players !== undefined) g.players = Math.min(64, Math.max(0, Math.round(num(b.players, 0))));
+      if (b.off !== undefined) g.off = Boolean(b.off); // «Больше не предлагать», для всех
       pushState(r); return json(res, 200, { ok: true });
     }
     if (m === 'DELETE') {
@@ -2347,6 +2542,7 @@ async function api(req, res, url) {
   if (sub === 'spin' && m === 'POST') {
     if (r.spinLock && !isOwner(r, me, b)) return json(res, 403, { error: 'Крутить сейчас может только создатель комнаты' });
     if (r.spin) return json(res, 409, { error: 'Колесо уже крутится' });
+    if (r.premiere) return json(res, 409, { error: 'Идёт показ, колесо подождёт' });
     const err = startSpin(r, b);
     if (!err) {
       // для итогов: кто жмёт «Крутить» (серия считается одним нажатием)
@@ -2356,8 +2552,29 @@ async function api(req, res, url) {
     return err ? json(res, 400, { error: err }) : json(res, 200, { ok: true });
   }
 
-  // итоги месяца (app.js openRecap) — всегда за прошедший месяц: текущий ещё не закончился
+  // «Фильм года»: показ идёт у всех сразу. Остановить может тот, кто начал, и создатель комнаты
+  if (sub === 'premiere' && m === 'POST') {
+    if (b.action === 'start') {
+      if (!filmYear(r)) return json(res, 409, { error: 'Фильм года ещё не готов' });
+      if (r.premiere) return json(res, 409, { error: 'Показ уже идёт' });
+      if (runtime(r).series) return json(res, 409, { error: 'Дождитесь победителя' });
+      startPremiere(r, { by: who, pid: personKey(me, b), len: b.len });
+      return json(res, 200, { ok: true });
+    }
+    if (b.action !== 'stop') return json(res, 400, { error: 'Нет такого действия' });
+    if (!r.premiere) return json(res, 200, { ok: true });
+    if (r.premiere.pid !== personKey(me, b) && !isOwner(r, me, b)) return json(res, 403, { error: 'Остановить показ может тот, кто его начал' });
+    stopPremiere(r); return json(res, 200, { ok: true });
+  }
+
+  // итоги месяца (modes/recap.js openRecap) — всегда за прошедший месяц: текущий ещё не закончился. ?year=2026 — для «Фильма года»
   if (sub === 'recap' && m === 'GET') {
+    if (url.searchParams.has('year')) {
+      const year = str(url.searchParams.get('year'), 4);
+      if (r.premiere?.year === year) return json(res, 200, runtime(r).film);
+      if (!year || year !== filmYear(r)) return json(res, 404, { error: 'Фильм года ещё не готов' });
+      return json(res, 200, { year, ...recap(r, year) });
+    }
     const d = new Date(Date.now() + MSK);
     d.setUTCDate(0); // последний день прошлого месяца
     const month = d.toISOString().slice(0, 7);
@@ -2373,7 +2590,7 @@ async function api(req, res, url) {
 
   if (sub === 'clear' && m === 'POST') {
     if (!isOwner(r, me, b)) return json(res, 403, { error: 'Это может только создатель комнаты' });
-    if (b.what === 'history') { r.history = []; r.mods = {}; }
+    if (b.what === 'history') { r.history = []; r.past = []; r.mods = {}; }
     else { r.films = []; r.eliminated = []; r.plan = null; unlockBets(r); }
     pushState(r); return json(res, 200, { ok: true });
   }
@@ -2382,23 +2599,16 @@ async function api(req, res, url) {
 }
 
 http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x');
   try {
+    const url = new URL(req.url, 'http://x'); // внутри try: на битом адресе вроде «//» бросает, и без ответа падал бы весь процесс
     if (url.pathname.startsWith('/auth/') && await auth.handle(req, res, url)) return;
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     if (url.pathname === '/img') return await proxyImage(res, url.searchParams.get('u'));
-    if (url.pathname === '/' || /^\/r\/[A-Za-z0-9]+\/?$/.test(url.pathname)) return serveStatic(res, 'index.html');
+    if (url.pathname === '/') return serveStatic(res, 'home.html');
+    if (/^\/r\/[A-Za-z0-9]+\/?$/.test(url.pathname)) return serveStatic(res, 'room.html');
     if (/^\/r\/[A-Za-z0-9]+\/games\/?$/.test(url.pathname)) return serveStatic(res, 'games.html');
     // список изменений: сайт показывает новые пункты тем, кто заходил раньше
-    if (url.pathname === '/changelog.md') {
-      fs.readFile(path.join(__dirname, 'CHANGELOG.md'), (err, buf) => {
-        if (err) { res.writeHead(404); return res.end(); }
-        res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'no-cache' });
-        res.end(buf);
-      });
-      return;
-    }
-    if (!serveStatic(res, decodeURIComponent(url.pathname))) { res.writeHead(404); res.end('Not found'); }
+    if (url.pathname === '/changelog.md' ? !sendFile(res, CHANGELOG) : !serveStatic(res, decodeURIComponent(url.pathname))) { res.writeHead(404); res.end('Not found'); }
   } catch (e) {
     console.error(e);
     if (!res.headersSent) json(res, 400, { error: e.message });

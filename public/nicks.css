@@ -1,0 +1,128 @@
+/* Ники и рамки из профиля: цвет, эффект, шрифт (сам шрифт грузит nick() в room.js), значок, рамка аватара.
+   Движутся только под мышью, в старых режимах (.legacy: караоке) и внутри .nick-live (профиль, итоги). Иначе — статичный кадр:
+   эти анимации идут на процессоре, десяток ников в списке держал страницу занятой даже в покое (замер: 709 мс/с против 151). */
+.nick-wrap { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; white-space: nowrap; vertical-align: bottom; }
+.nick-wrap > .nick { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nick-wrap > .nick-ico, .nick-wrap > .nick-badge { flex: none; }
+.nick { --n1: var(--tx); --n2: var(--tx); --ngl: var(--acc); }
+.nick.c-solid { color: var(--nc); -webkit-text-fill-color: var(--nc); }
+.nick.c-grad { background: var(--ng); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.nick.fx-glow { filter: drop-shadow(0 0 6px var(--ngl)); }
+.nick.fx-pulse { filter: drop-shadow(0 0 5px var(--ngl)); animation: nPulse 2.2s ease-in-out infinite; }
+@keyframes nPulse { 0%, 100% { filter: drop-shadow(0 0 0 transparent); } 50% { filter: drop-shadow(0 0 9px var(--ngl)); } }
+.nick.fx-shimmer { background: linear-gradient(110deg, var(--n1) 30%, #fff 46%, #fff 50%, var(--n2) 66%) 50% 0 / 260% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: nShimmer 3s linear infinite; }
+@keyframes nShimmer { from { background-position: 130% 0; } to { background-position: -130% 0; } }
+.nick.fx-glitch { text-shadow: 1px 0 rgba(255,45,111,.85), -1px 0 rgba(34,211,238,.85); animation: nGlitch 3.2s infinite steps(1); }
+@keyframes nGlitch { 0%, 86%, 100% { text-shadow: none; transform: none; } 88% { text-shadow: 2px 0 #FF2D6F, -2px 0 #22D3EE; transform: translateX(1px); } 90% { text-shadow: -2px 0 #FF2D6F, 2px 0 #22D3EE; transform: translateX(-1px); } 92% { text-shadow: 1px 0 #FF2D6F, -1px 0 #22D3EE; } }
+.nick.nf-unbounded { font-family: 'Unbounded', sans-serif; font-weight: 700; letter-spacing: -.02em; }
+.nick.nf-pixel { font-family: 'Press Start 2P', monospace; font-weight: 400; font-size: .7em; letter-spacing: 0; line-height: 1.4; }
+.nick.nf-pacifico { font-family: 'Pacifico', cursive; font-weight: 400; letter-spacing: 0; }
+.nick.nf-russo { font-family: 'Russo One', sans-serif; font-weight: 400; letter-spacing: 0; }
+.nick.fx-wave > span { display: inline-block; animation: nWave 1.7s ease-in-out infinite; animation-delay: calc(var(--i) * 70ms); white-space: pre; }
+.nick.fx-wave > span:nth-child(4n+2) { transform: translateY(-.14em); }
+.nick.fx-wave > span:nth-child(4n) { transform: translateY(.07em); }
+@keyframes nWave { 0%, 55%, 100% { transform: none; } 25% { transform: translateY(-.22em); } }
+.nick.fx-flicker { animation: nFlicker 4.5s infinite; filter: drop-shadow(0 0 2px var(--ngl)) drop-shadow(0 0 8px var(--ngl)); }
+@keyframes nFlicker { 0%, 18%, 22%, 25%, 53%, 57%, 100% { opacity: 1; filter: drop-shadow(0 0 7px var(--ngl)); } 20%, 24%, 55% { opacity: .35; filter: none; } }
+.nick.fx-rainbow { background: linear-gradient(90deg, #FF5A6E, #FFD54A, #3DDC97, #38BDF8, #C084FC, #FF5A6E) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: nRainbow 3s linear infinite; }
+@keyframes nRainbow { to { background-position: -200% 0; } }
+.nick-ico { margin-left: .3em; font-size: .9em; -webkit-text-fill-color: initial; filter: none; }
+.nick-badge { display: inline-grid; place-items: center; width: 1.15em; height: 1.15em; margin-left: .3em; vertical-align: -.12em; border-radius: 6px; background: var(--s2); color: var(--tx2); font-style: normal; }
+.nick-badge svg { width: .8em; height: .8em; }
+.nick.fx-gold { background: linear-gradient(110deg, #B7791F 20%, #FFE08A 40%, #FFF8DC 48%, #FFE08A 56%, #B7791F 80%) 50% 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 0 6px rgba(255,200,60,.35)); animation: nGold 3.4s linear infinite; }
+@keyframes nGold { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.nick.fx-aurora { background: linear-gradient(90deg, #22D3EE, #8B5CF6, #F472B6, #22D3EE) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 0 8px rgba(139,92,246,.45)); animation: nAurora 8s ease-in-out infinite alternate; }
+@keyframes nAurora { to { background-position: 100% 0; } }
+.nick.fx-frost { background: linear-gradient(110deg, transparent 43%, #FFF 50%, transparent 57%) 100% 0 / 280% 100%, linear-gradient(#FFF 22%, #D9EEFF 46%, #8CCBF7 74%, #5AA6E6); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 0 7px rgba(140,205,255,.5)); animation: nFrost 4.2s ease-in-out infinite; }
+@keyframes nFrost { 0%, 35% { background-position: 100% 0, 0 0; } 85%, 100% { background-position: 0 0, 0 0; } }
+.nick.c-grad.fx-wave > span { background: var(--ng); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+
+/* ---------- рамки аватаров ----------
+   Все размеры — в долях --fw: на лице покрупнее (профиль, итоги) рамка толще, по умолчанию 2px */
+:root { --fw: 2px; }
+.frame-accent { box-shadow: 0 0 0 var(--fw) var(--acc), 0 0 calc(var(--fw) * 5) var(--glow) !important; }
+.frame-neon { box-shadow: 0 0 0 var(--fw) var(--ngl, var(--acc-hi)), 0 0 calc(var(--fw) * 7) var(--ngl, var(--acc-hi)) !important; animation: fNeon 2.4s ease-in-out infinite; }
+@keyframes fNeon { 50% { box-shadow: 0 0 0 var(--fw) var(--ngl, var(--acc-hi)), 0 0 calc(var(--fw) * 2) var(--ngl, var(--acc-hi)); } }
+.frame-gold { box-shadow: 0 0 0 var(--fw) #F5C542, 0 0 0 calc(var(--fw) * 2) rgba(245,197,66,.25), 0 0 calc(var(--fw) * 6) rgba(245,197,66,.55) !important; }
+.frame-rainbow.frame-rainbow { box-shadow: 0 0 0 var(--fw) #FF5A6E, 0 0 calc(var(--fw) * 6) #FF5A6E; animation: fRainbow 4s linear infinite; }
+@keyframes fRainbow { 0% { box-shadow: 0 0 0 var(--fw) #FF5A6E, 0 0 calc(var(--fw) * 6) #FF5A6E; } 25% { box-shadow: 0 0 0 var(--fw) #FFD54A, 0 0 calc(var(--fw) * 6) #FFD54A; } 50% { box-shadow: 0 0 0 var(--fw) #3DDC97, 0 0 calc(var(--fw) * 6) #3DDC97; } 75% { box-shadow: 0 0 0 var(--fw) #38BDF8, 0 0 calc(var(--fw) * 6) #38BDF8; } 100% { box-shadow: 0 0 0 var(--fw) #FF5A6E, 0 0 calc(var(--fw) * 6) #FF5A6E; } }
+.frame-plasma.frame-plasma { box-shadow: 0 0 0 var(--fw) #E879F9, 0 0 calc(var(--fw) * 7) #E879F9; animation: fPlasma 2.6s linear infinite; }
+@keyframes fPlasma {
+  0%, 100% { box-shadow: 0 0 0 var(--fw) #E879F9, 0 0 0 calc(var(--fw) * 2) rgba(232,121,249,.25), 0 0 calc(var(--fw) * 7) #E879F9; }
+  33% { box-shadow: 0 0 0 var(--fw) #22D3EE, 0 0 0 calc(var(--fw) * 2) rgba(34,211,238,.25), 0 0 calc(var(--fw) * 10) #22D3EE; }
+  66% { box-shadow: 0 0 0 var(--fw) #8B5CF6, 0 0 0 calc(var(--fw) * 2) rgba(139,92,246,.25), 0 0 calc(var(--fw) * 7) #8B5CF6; }
+}
+.frame-crown.frame-crown { box-shadow: 0 0 0 var(--fw) #FFE08A, 0 0 0 calc(var(--fw) * 2) #B7791F, 0 0 0 calc(var(--fw) * 2.5) #FFE08A, 0 0 calc(var(--fw) * 8) rgba(255,200,60,.55); animation: fCrown 3.2s ease-in-out infinite; }
+@keyframes fCrown { 50% { box-shadow: 0 0 0 var(--fw) #FFF4CC, 0 0 0 calc(var(--fw) * 2) #D69E2E, 0 0 0 calc(var(--fw) * 2.5) #FFF4CC, 0 0 calc(var(--fw) * 13) rgba(255,210,90,.8); } }
+.frame-fire.frame-fire { box-shadow: 0 0 0 var(--fw) #FF7A18, 0 calc(var(--fw) * -1.5) calc(var(--fw) * 6) #FF4D00, 0 0 calc(var(--fw) * 9) rgba(255,77,0,.6); animation: fFire 1.4s ease-in-out infinite; }
+@keyframes fFire { 0%, 100% { box-shadow: 0 0 0 var(--fw) #FF7A18, 0 calc(var(--fw) * -1.5) calc(var(--fw) * 6) #FF4D00, 0 0 calc(var(--fw) * 9) rgba(255,77,0,.6); } 50% { box-shadow: 0 0 0 var(--fw) #FFC93C, 0 calc(var(--fw) * -2.5) calc(var(--fw) * 8) #FF7A18, 0 0 calc(var(--fw) * 5) rgba(255,201,60,.6); } }
+.frame-ice { box-shadow: 0 0 0 var(--fw) #BAE6FD, 0 0 0 calc(var(--fw) * 2) rgba(125,211,252,.35), 0 0 calc(var(--fw) * 8) rgba(125,211,252,.7) !important; }
+.frame-toxic.frame-toxic { box-shadow: 0 0 0 var(--fw) #A3E635, 0 0 calc(var(--fw) * 4) #84CC16; animation: fToxic 1.8s ease-in-out infinite; }
+@keyframes fToxic { 0%, 100% { box-shadow: 0 0 0 var(--fw) #A3E635, 0 0 calc(var(--fw) * 4) #84CC16; } 50% { box-shadow: 0 0 0 var(--fw) #D9F99D, 0 0 calc(var(--fw) * 10) #84CC16; } }
+.frame-holo.frame-holo { box-shadow: 0 0 0 var(--fw) #F0ABFC, 0 0 calc(var(--fw) * 7) #F0ABFC; animation: fHolo 3s linear infinite; }
+@keyframes fHolo { 0% { box-shadow: 0 0 0 var(--fw) #F0ABFC, 0 0 calc(var(--fw) * 7) #F0ABFC; } 33% { box-shadow: 0 0 0 var(--fw) #67E8F9, 0 0 calc(var(--fw) * 7) #67E8F9; } 66% { box-shadow: 0 0 0 var(--fw) #C4B5FD, 0 0 calc(var(--fw) * 7) #C4B5FD; } 100% { box-shadow: 0 0 0 var(--fw) #F0ABFC, 0 0 calc(var(--fw) * 7) #F0ABFC; } }
+
+/* «Гирлянда» — подарок под Новый год: на проводе двенадцать лампочек четырёх цветов, цвета вспыхивают по очереди.
+   Всё одним фоном: у картинки он виден в отступе, у буквы (фон занят) — в ::after. --gr — половина ширины провода */
+@property --ga { syntax: '<color>'; inherits: false; initial-value: #FF5A52; }
+@property --gb { syntax: '<color>'; inherits: false; initial-value: #FFC53D; }
+@property --gc { syntax: '<color>'; inherits: false; initial-value: #45D98B; }
+@property --gd { syntax: '<color>'; inherits: false; initial-value: #58A6FF; }
+.frame-garland.frame-garland { --gr: calc(var(--fw) * .9);
+  --bulbs: radial-gradient(circle at 50% calc(50% - 50% + var(--gr)), #FFF 0, var(--ga) calc(var(--gr) * .45) calc(var(--gr) * .92), color-mix(in srgb, var(--ga) 34%, transparent) calc(var(--gr) * .92 + .7px), transparent calc(var(--gr) * 2.4)),
+    radial-gradient(circle at calc(50% + (50% - var(--gr)) * 0.5) calc(50% - (50% - var(--gr)) * 0.866), #FFF 0, var(--gb) calc(var(--gr) * .45) calc(var(--gr) * .92), color-mix(in srgb, var(--gb) 34%, transparent) calc(var(--gr) * .92 + .7px), transparent calc(var(--gr) * 2.4)),
+    radial-gradient(circle at calc(50% + (50% - var(--gr)) * 0.866) calc(50% - (50% - var(--gr)) * 0.5), #FFF 0, var(--gc) calc(var(--gr) * .45) calc(var(--gr) * .92), color-mix(in srgb, var(--gc) 34%, transparent) calc(var(--gr) * .92 + .7px), transparent calc(var(--gr) * 2.4)),
+    radial-gradient(circle at calc(50% + 50% - var(--gr)) 50%, #FFF 0, var(--gd) calc(var(--gr) * .45) calc(var(--gr) * .92), color-mix(in srgb, var(--gd) 34%, transparent) calc(var(--gr) * .92 + .7px), transparent calc(var(--gr) * 2.4)),
+    radial-gradient(circle at calc(50% + (50% - var(--gr)) * 0.866) calc(50% + (50% - var(--gr)) * 0.5), #FFF 0, var(--ga) calc(var(--gr) * .45) calc(var(--gr) * .92), color-mix(in srgb, var(--ga) 34%, transparent) calc(var(--gr) * .92 + .7px), transparent calc(var(--gr) * 2.4)),
+    radial-gradient(circle at calc(50% + (50% - var(--gr)) * 0.5) calc(50% + (50% - var(--gr)) * 0.866), #FFF 0, var(--gb) calc(var(--gr) * .45) calc(var(--gr) * .92), color-mix(in srgb, var(--gb) 34%, transparent) calc(var(--gr) * .92 + .7px), transparent calc(var(--gr) * 2.4)),
+    radial-gradient(circle at 50% calc(50% + 50% - var(--gr)), #FFF 0, var(--gc) calc(var(--gr) * .45) calc(var(--gr) * .92), color-mix(in srgb, var(--gc) 34%, transparent) calc(var(--gr) * .92 + .7px), transparent calc(var(--gr) * 2.4)),
+    radial-gradient(circle at calc(50% - (50% - var(--gr)) * 0.5) calc(50% + (50% - var(--gr)) * 0.866), #FFF 0, var(--gd) calc(var(--gr) * .45) calc(var(--gr) * .92), color-mix(in srgb, var(--gd) 34%, transparent) calc(var(--gr) * .92 + .7px), transparent calc(var(--gr) * 2.4)),
+    radial-gradient(circle at calc(50% - (50% - var(--gr)) * 0.866) calc(50% + (50% - var(--gr)) * 0.5), #FFF 0, var(--ga) calc(var(--gr) * .45) calc(var(--gr) * .92), color-mix(in srgb, var(--ga) 34%, transparent) calc(var(--gr) * .92 + .7px), transparent calc(var(--gr) * 2.4)),
+    radial-gradient(circle at calc(50% - 50% + var(--gr)) 50%, #FFF 0, var(--gb) calc(var(--gr) * .45) calc(var(--gr) * .92), color-mix(in srgb, var(--gb) 34%, transparent) calc(var(--gr) * .92 + .7px), transparent calc(var(--gr) * 2.4)),
+    radial-gradient(circle at calc(50% - (50% - var(--gr)) * 0.866) calc(50% - (50% - var(--gr)) * 0.5), #FFF 0, var(--gc) calc(var(--gr) * .45) calc(var(--gr) * .92), color-mix(in srgb, var(--gc) 34%, transparent) calc(var(--gr) * .92 + .7px), transparent calc(var(--gr) * 2.4)),
+    radial-gradient(circle at calc(50% - (50% - var(--gr)) * 0.5) calc(50% - (50% - var(--gr)) * 0.866), #FFF 0, var(--gd) calc(var(--gr) * .45) calc(var(--gr) * .92), color-mix(in srgb, var(--gd) 34%, transparent) calc(var(--gr) * .92 + .7px), transparent calc(var(--gr) * 2.4)),
+    radial-gradient(farthest-side, transparent calc(100% - var(--gr) * 2 - .5px), #15151A calc(100% - var(--gr) * 2)); 
+  box-shadow: 0 0 calc(var(--fw) * 5) rgba(255,190,90,.35); animation: fGarland 3.2s ease-in-out infinite; }
+@keyframes fGarland {
+  0%, 100% { --ga: #FF6A60; --gb: #A67A22; --gc: #2F8A58; --gd: #3A6BA6; }
+  25% { --ga: #A8403A; --gb: #FFD05A; --gc: #2F8A58; --gd: #3A6BA6; }
+  50% { --ga: #A8403A; --gb: #A67A22; --gc: #58EDA0; --gd: #3A6BA6; }
+  75% { --ga: #A8403A; --gb: #A67A22; --gc: #2F8A58; --gd: #6DB4FF; }
+}
+img.frame-garland { padding: calc(var(--gr) * 2); background: var(--bulbs) !important; }
+span.frame-garland { position: relative; }
+span.frame-garland::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--bulbs); pointer-events: none; }
+
+/* ---------- статичный кадр ---------- */
+/* html.nick-still ставит room.js: лёгкий режим или «уменьшить движение» — тогда стоит всё и везде */
+:is(.nick[class*="fx-"], .nick[class*="fx-"] > span, [class*="frame-"]):not(html:not(.nick-still) :is(.legacy, .nick-live, [data-person]:hover) *, html:not(.nick-still) [data-person]:hover) { animation: none !important; }
+/* «Радугу» и «Голограмму» одним цветом не узнать: стоячая рамка — ровное кольцо из своих цветов. У картинки кольцо — фон в отступе 2px,
+   у буквы (фон задан в style=) — псевдоэлемент с кольцевой маской */
+.frame-rainbow.frame-rainbow:is(html.nick-still *, :not(:is(.legacy, .nick-live) *)) { --ring: conic-gradient(#FF5A6E, #FFD54A, #3DDC97, #38BDF8, #C084FC, #FF5A6E); box-shadow: 0 0 10px rgba(255,213,74,.35); }
+.frame-holo.frame-holo:is(html.nick-still *, :not(:is(.legacy, .nick-live) *)) { --ring: conic-gradient(#F0ABFC, #67E8F9, #C4B5FD, #F0ABFC); box-shadow: 0 0 12px rgba(196,181,253,.45); }
+img:is(.frame-rainbow, .frame-holo):is(html.nick-still *, :not(:is(.legacy, .nick-live) *)) { padding: var(--fw); background: var(--ring) !important; }
+span:is(.frame-rainbow, .frame-holo):is(html.nick-still *, :not(:is(.legacy, .nick-live) *)) { position: relative; }
+span:is(.frame-rainbow, .frame-holo):is(html.nick-still *, :not(:is(.legacy, .nick-live) *))::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--ring); pointer-events: none; -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--fw) - .5px), #000 calc(100% - var(--fw))); mask: radial-gradient(farthest-side, transparent calc(100% - var(--fw) - .5px), #000 calc(100% - var(--fw))); }
+
+/* ---------- бесплатные фоны баннера в профиле ---------- */
+.bn-aurora { background: radial-gradient(70% 130% at 15% 0, rgba(34, 211, 238, .7), transparent 70%), radial-gradient(70% 130% at 88% 10%, rgba(168, 85, 247, .8), transparent 70%), #10142B; }
+.bn-sunset { background: radial-gradient(80% 130% at 25% 100%, rgba(255, 90, 110, .85), transparent 70%), radial-gradient(70% 130% at 85% 0, rgba(255, 179, 71, .8), transparent 70%), #3A1424; }
+.bn-ocean { background: radial-gradient(80% 130% at 20% 0, rgba(56, 189, 248, .75), transparent 70%), radial-gradient(70% 130% at 85% 100%, rgba(37, 99, 235, .85), transparent 70%), #07182E; }
+.bn-ember { background: radial-gradient(80% 110% at 30% 110%, rgba(255, 77, 0, .9), transparent 70%), radial-gradient(60% 90% at 85% 110%, rgba(255, 148, 102, .6), transparent 70%), #1C0A05; }
+.bn-night { background: radial-gradient(90% 130% at 30% 0, rgba(79, 70, 229, .7), transparent 70%), radial-gradient(12% 26% at 82% 32%, #FFF6DC 60%, transparent 66%), #0A0B1E; }
+.bn-live { background: linear-gradient(110deg, #0E7490, #7E22CE, #BE185D, #0E7490) 0 0 / 300% 100%; }
+.bn-stars { background: radial-gradient(1.5px 1.5px at 12% 30%, #FFF, transparent), radial-gradient(1px 1px at 28% 70%, #FFF, transparent), radial-gradient(1.5px 1.5px at 46% 20%, #FFF, transparent), radial-gradient(1px 1px at 63% 55%, #FFF, transparent), radial-gradient(2px 2px at 80% 25%, #FFF, transparent), radial-gradient(1px 1px at 91% 68%, #FFF, transparent), radial-gradient(1.5px 1.5px at 37% 48%, #FFF, transparent), radial-gradient(1px 1px at 7% 80%, #FFF, transparent), radial-gradient(1px 1px at 72% 84%, #FFF, transparent), radial-gradient(80% 130% at 70% 0, rgba(99, 102, 241, .45), transparent 70%), #090A1A; }
+html:not(.nick-still) #pfCover.bn-live { animation: bnFlow 14s linear infinite; }
+@keyframes bnFlow { to { background-position: -300% 0; } }
+
+/* ---------- отделка постеров ----------
+   То же, что lantern.js рисует на кольце, но для постера страницей: победитель, карточка, образец в редакторе. Класс — на самом
+   постере 2:3 (не static), --fc — цвет неона. Стоит в лёгком режиме и при «уменьшить движение» */
+:is(.fin-gold, .fin-foil, .fin-neon, .fin-frost)::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none; }
+.fin-gold::after { padding: 3.4%; background: linear-gradient(115deg, #7A4B0E, #FFE7A3 20%, #A86E1B 38%, #FFF3C9 55%, #8A5612 72%, #FFDD8A 88%, #7A4B0E) 0 0 / 260% 100%; -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: finShine 5s ease-in-out infinite alternate; }
+.fin-foil::after { background: linear-gradient(115deg, #6A4BFF 0, transparent 14%, transparent 22%, #FF4FB8 32%, #FFC94F 39%, #4FFFA3 46%, #4FB8FF 53%, #A56BFF 60%, transparent 70%, transparent 84%, #FF4FB8) 0 0 / 280% 100%; mix-blend-mode: screen; opacity: .62; box-shadow: inset 0 0 0 2px #FFF; animation: finShine 5s ease-in-out infinite alternate; }
+.fin-neon { --f: var(--fc, var(--lamp)); }
+.fin-neon::after { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--f) 70%, #FFF), inset 0 0 14px 2px var(--f), 0 0 28px color-mix(in srgb, var(--f) 55%, transparent); }
+.fin-frost::after { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450' preserveAspectRatio='none'%3E%3CradialGradient id='g' cx='.5' cy='.5' r='.72'%3E%3Cstop offset='.62' stop-color='%23C8DEFF' stop-opacity='0'/%3E%3Cstop offset='.86' stop-color='%23D6E7FF' stop-opacity='.75'/%3E%3Cstop offset='1' stop-color='%23F4F9FF'/%3E%3C/radialGradient%3E%3Cfilter id='f' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.07 .06' numOctaves='5' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 3 0 0 0 -.9'/%3E%3CfeComposite in='SourceGraphic' operator='arithmetic' k1='1.1' k2='.28'/%3E%3C/filter%3E%3Crect width='300' height='450' fill='url(%23g)' filter='url(%23f)'/%3E%3C/svg%3E") center / 100% 100%; }
+@keyframes finShine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+html.nick-still :is(.fin-gold, .fin-foil)::after { animation: none; background-position: 40% 0; }

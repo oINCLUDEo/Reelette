@@ -1,0 +1,26 @@
+/* Просмотр (modes/watch.js, каркас — #watchModal в room.html): тёмный экран, плеер занимает всё между названием и подписью. */
+#watchModal { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); place-items: stretch; padding: 0; overflow: hidden; background: #000; transition-duration: .4s; z-index: var(--z-top); }
+#watchModal:focus { outline: 0; }
+.watch-head { display: flex; align-items: center; gap: 8px; min-height: 72px; padding: 0 16px 0 24px; }
+.watch-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-head h2 b { font-weight: inherit; }
+.watch-head h2 span { margin-left: 8px; font: 500 15px/24px var(--font); letter-spacing: 0; color: var(--tx2); }
+.watch-head .bt-ico { background: none; }
+#watchFrame { position: relative; }
+#watchFrame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.watch-msg { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; font-size: 20px; line-height: 28px; font-weight: 600; }
+.watch-msg .bt { margin-top: 16px; font-size: 15px; }
+.watch-msg span { max-width: 480px; color: var(--tx2); font-size: 15px; line-height: 20px; font-weight: 500; }
+#watchBar { display: flex; align-items: center; gap: 24px; min-height: 56px; padding: 0 24px; color: var(--tx2); }
+#watchBar:empty { min-height: 24px; }
+#watchBar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#watchBar a { flex: none; margin-left: auto; padding: 10px 0; }
+#watchBar a:hover { color: var(--tx); }
+@media (max-width: 767px) {
+  .watch-head { min-height: 56px; padding: 0 4px 0 16px; }
+  .watch-head h2 { font-size: 17px; }
+  .watch-head h2 span { display: none; }
+  #watchBar { gap: 16px; padding: 0 16px; }
+}
+/* телефон боком: только плеер, название — поверх него полоской */
+@media (max-height: 480px) { .watch-head { min-height: 48px; } #watchBar { display: none; } }

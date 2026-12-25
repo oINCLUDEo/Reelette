@@ -1,0 +1,116 @@
+/* «Фильм года» (modes/premiere.js, каркас — #premiere и #premiereModal в room.html). Кадр между чёрными полями, под ним то же кольцо.
+   --bar — высота поля, --u — сотая доля кадра: от неё все размеры (measure). Меняются только сдвиг, масштаб и прозрачность */
+body.film :is(.under, .capsule, .shelf, #filmsPanel, #sheetScrim, .corner:not(.tr), .tr > :not(:has(#talkBtn))) { opacity: 0 !important; visibility: hidden; transition: opacity .4s, visibility 0s .4s; }
+body.film .scene { pointer-events: none; }
+/* из угла остаются реакции и чат; место «Ещё» занимает крестик показа */
+body.film .tr { right: 64px; pointer-events: none !important; }
+body.film .tr > :has(#funBtn) { display: none; }
+body.film.peek .tr > :has(#talkBtn) { pointer-events: auto; }
+body.film:not(.peek) { cursor: none; }
+#premiere { position: fixed; inset: 0; z-index: 30; overflow: hidden; pointer-events: none; font-size: calc(var(--u) * 1.9); line-height: 1.35; }
+#premiere.calm { background: var(--deep); }
+.pr-bar { position: absolute; left: 0; right: 0; top: 0; height: var(--bar); background: #000; transform: translateY(-101%); transition: transform .7s cubic-bezier(.5, 0, .1, 1); }
+.pr-bar + .pr-bar { top: auto; bottom: 0; transform: translateY(101%); }
+#premiere.open .pr-bar { transform: none; }
+#prGrain { position: absolute; inset: -96px; opacity: 0; transition: opacity .7s; }
+#premiere.open #prGrain { opacity: .035; animation: prGrain .5s steps(1) infinite; }
+@keyframes prGrain { 0% { transform: translate(0, 0); } 17% { transform: translate(-61px, 38px); } 33% { transform: translate(47px, -52px); } 50% { transform: translate(-29px, -77px); } 67% { transform: translate(83px, 21px); } 83% { transform: translate(-90px, 64px); } }
+#prSay { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ---------- управление: приходит с движением мыши ---------- */
+#prX, #prStop { position: absolute; opacity: 0; transition: opacity .3s; }
+#prX { right: 16px; top: 22px; }
+#prStop { right: 28px; bottom: calc(var(--bar) / 2 - 20px); min-height: 40px; font-weight: 600; font-size: 15px; color: var(--tx2); }
+#prTime { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: var(--tx); transform: scaleX(0); transform-origin: 0 50%; opacity: 0; transition: opacity .3s; }
+body.film.peek :is(#prX, #prStop, #prTime), :is(#prX, #prStop):focus-visible { opacity: 1; }
+body.film :is(#prX, #prStop) { pointer-events: auto; }
+@media (hover: hover) { #prStop:hover { color: var(--tx); } }
+
+/* ---------- кадр ---------- */
+#prStage section { position: absolute; inset: var(--bar) 0; overflow: hidden; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
+#prStage section > * { grid-area: 1 / 1; }
+#premiere :is(h1, h2, h3, h4) { font-family: var(--font-big); font-weight: 800; line-height: 1.04; letter-spacing: -.04em; text-align: center; }
+#premiere i { font-style: normal; }
+#premiere :is(h1, h2, .pr-month) span { display: inline-block; }
+#premiere h2 { font-size: calc(var(--u) * 6); }
+.pr-top { position: relative; width: 86%; height: 100%; padding-bottom: calc(var(--u) * 24); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; }
+.pr-leader { width: 100%; height: 100%; }
+.pr-month { font: 800 calc(var(--u) * 9)/1.1 var(--font-big); letter-spacing: -.045em; position: relative; }
+.pr-title { width: 100%; font-size: calc(var(--u) * 15); letter-spacing: -.05em !important; line-height: .98 !important; }
+.pr-title .m { display: block !important; }
+.pr-title .m span { display: inline !important; }
+/* роль: лицо и имя */
+.pr-cast { width: min(80%, var(--u) * 78); margin-bottom: calc(var(--u) * 20); display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 4); }
+.pr-cast.flip { flex-direction: row-reverse; text-align: right; }
+.pr-cast > div { min-width: 0; }
+.pr-cast b { display: block; font-size: calc(var(--u) * 7.4); line-height: 1.15; font-weight: 800; letter-spacing: -.03em; }
+#premiere .pr-cast h2 { margin-top: calc(var(--u) * .4); font-size: calc(var(--u) * 4); text-align: inherit; }
+.pr-cast p { font-size: calc(var(--u) * 2.4); margin-top: calc(var(--u) * 1.2); color: var(--tx2); }
+.pr-ava { --fw: 5px; flex: none; width: calc(var(--u) * 19); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; object-fit: cover; color: #FFF; font: 700 calc(var(--u) * 7)/1 var(--font); }
+.pr-ava.small { --fw: 3px; width: calc(var(--u) * 9); font-size: calc(var(--u) * 3.4); }
+.pr-also { margin-bottom: calc(var(--u) * 20); display: grid; gap: calc(var(--u) * 3); justify-items: center; }
+.pr-also figcaption { max-width: 100%; }
+.pr-also > div { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * 2.4); }
+.pr-also figure { margin: 0; width: calc(var(--u) * 18); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: calc(var(--u) * 1); font-weight: 700; }
+#premiere .pr-also h2 { font-size: calc(var(--u) * 4); }
+.pr-num { display: flex; align-items: baseline; gap: .25em; font: 800 calc(var(--u) * 6)/1 var(--font-big); letter-spacing: -.04em; }
+.pr-num b { font: 700 calc(var(--u) * 19)/1 var(--font); letter-spacing: -.06em; font-variant-numeric: tabular-nums; text-align: right; }
+/* спорный фильм */
+.pr-tear { opacity: 0; position: relative; height: 62%; aspect-ratio: 2 / 3; margin-bottom: calc(var(--u) * 7); }
+.pr-tear > * { position: absolute; inset: 0; transform-origin: 50% 100%; }
+.pr-tear > b, .pr-half i { background: center/cover; }
+.pr-tear > b { border-radius: 4.5% / 3%; }
+.pr-half { opacity: 0; }
+.pr-half i { position: absolute; inset: 0; border-radius: 4.5% / 3%; }
+.pr-half i:first-child { background: #F1EFEA; }
+.pr-judge { position: absolute; left: 9%; top: 14%; width: 22%; display: grid; justify-items: center; gap: calc(var(--u) * 1.4); font-weight: 700; }
+.pr-judge + .pr-judge { left: auto; right: 9%; }
+.pr-judge b { font: 700 calc(var(--u) * 17)/1 var(--font); letter-spacing: -.06em; font-variant-numeric: tabular-nums; }
+.pr-foot { position: absolute; left: 5%; right: 5%; bottom: calc(var(--u) * 2.6); font-size: calc(var(--u) * 3.6) !important; }
+/* церемония */
+.pr-win { height: 100%; width: 90%; padding: calc(var(--u) * 2) 0; display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; gap: calc(var(--u) * 1.4); }
+.pr-win > i { height: 100%; aspect-ratio: 2 / 3; }
+.pr-win :is(h2, p) { position: relative; z-index: 3; }
+#prStage .po-big { position: absolute; z-index: 1; }
+#premiere .pr-win h2 { font-size: calc(var(--u) * 4.6); }
+.pr-win p { display: flex; align-items: center; gap: .4em; color: var(--tx2); }
+.pr-win .ava { width: 1.6em; height: 1.6em; font-size: 1em; margin-right: .2em; }
+.pr-win p .ava { font-size: .8em; }
+/* титры */
+.pr-crawl { position: absolute; left: 4%; width: 44%; top: 0; bottom: 0; overflow: hidden; }
+#premiere .pr-roll h2 { font-size: calc(var(--u) * 5); margin: calc(var(--u) * 6) 0; }
+#premiere .pr-roll h3 { font-size: calc(var(--u) * 2.4); margin: calc(var(--u) * 5) 0 calc(var(--u) * 2); }
+#premiere .pr-roll h4 { font-size: calc(var(--u) * 2.4); line-height: 1.2; margin: calc(var(--u) * 7) auto 0; max-width: 80%; text-wrap: balance; }
+.pr-roll p { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: calc(var(--u) * 1.6); padding: calc(var(--u) * .5) 0; font-size: calc(var(--u) * 1.9); }
+.pr-roll p > span { max-width: 100%; text-align: right; justify-self: end; color: var(--tx2); }
+.pr-roll b { font-weight: 700; min-width: 0; }
+.pr-roll h3:first-of-type ~ p { opacity: .5; transition: opacity .25s; }
+.pr-roll h3:first-of-type ~ p.on, .pr-roll h3 ~ h3 ~ p { opacity: 1 !important; }
+
+/* ---------- ряд постеров вместо кольца ---------- */
+#prShelf { position: absolute; left: 4%; right: 4%; bottom: calc(var(--bar) + var(--u) * 3); display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * .7); transition: opacity .3s; }
+#prShelf:is(.gone, [data-at="side"]) { opacity: 0; }
+#prShelf i { width: calc(var(--u) * var(--n)); aspect-ratio: 2 / 3; display: grid; place-items: center; border-radius: var(--r-th); background: var(--c, var(--s3)) center/cover; font: 800 20px/1 var(--font-big); animation: fxIn .4s; transition: opacity .3s; }
+#prShelf .dim { opacity: .2; }
+
+/* ---------- афиша ---------- */
+#premiereModal { align-content: center; justify-items: center; gap: 24px; background: rgba(0, 0, 0, .88); }
+#prSheet { display: block; height: min(74vh, 1000px); max-width: 100%; aspect-ratio: 2 / 3; border-radius: 4px; }
+#prRow { display: flex; gap: 8px; }
+#prRow .bt { min-height: 48px; padding: 0 28px; border-radius: 24px; }
+
+/* телефон стоя: лицо над именем, титры над кольцом */
+@media (max-width: 767px) { #prX { right: 4px; top: 12px; } body.film .tr { right: 48px; } }
+@media (max-aspect-ratio: 1/1) {
+  .pr-top { width: 92%; }
+  :is(.pr-cast, .pr-cast.flip) { width: 90%; flex-direction: column; text-align: center; gap: calc(var(--u) * 1.6); }
+  .pr-cast > div { width: 100%; }
+  .pr-judge { left: 2%; top: auto; bottom: 16%; width: 40%; }
+  .pr-judge + .pr-judge { right: 2%; }
+  .pr-judge b { font-size: calc(var(--u) * 12); }
+  .pr-tear { height: 44%; align-self: start; margin: calc(var(--u) * 3) 0 0; }
+  .pr-crawl { left: 5%; width: 90%; bottom: 42%; }
+  .pr-win { align-content: center; grid-template-rows: 62% auto auto; }
+}
+html.fx-lite #prGrain { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { #premiere.open #prGrain { animation: none; } .pr-bar { transition-duration: .01s; } }

@@ -1,0 +1,230 @@
+<!doctype html>
+<!--
+  Reelette, главная. Направление «Крупный план».
+
+  Герой — то же колесо, что в комнате, но предметом: диск с толщиной, край которого проходит у самой камеры.
+  Прокрутка двигает камеру вокруг него, четыре плана: наклон крупно → общий план → разгон и наезд к стрелке → постер вышел из колеса.
+  На каждом плане одна мысль и одна подпись. «Создать комнату» — тот же наезд до конца: колесо закрывает экран и открывается комната.
+
+  Токены те же, что в b-room.html: чёрный #08080A, белый 94 / 66 / 50 %, акцент #FF5146 (лампа на стрелке, когда колесо летит),
+  Wix Madefor Display 800 + Manrope, ступени 13 / 15 / 18 / 24 / 40 / 60 (на главной сверху ещё 84), сетка 8, радиусы 28 / 16, капсулы.
+-->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Reelette — колесо для киновечера</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Wix+Madefor+Display:wght@800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#08080A; --s1:#1A1A1D; --s2:#252529; --s3:#323237; --fill:rgb(255 255 255/.1);
+  --t1:rgb(255 255 255/.94); --t2:rgb(255 255 255/.66); --t3:rgb(255 255 255/.5); --live:#FF5146; --ink:#08080A;
+  --f1:13px; --f2:15px; --f3:18px; --f4:24px; --f5:40px; --f6:60px; --f7:clamp(44px,5.9vw,96px);
+  --edge:clamp(16px,4.4vw,96px); --r:28px; --r-in:16px;
+  --head:"Wix Madefor Display",sans-serif; --ui:"Manrope",sans-serif;
+  --spring:linear(0,.047,.155,.289,.425,.551,.661,.752,.824,.88,.922,.952,.973,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.004,1.003,1.003,1);
+}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html{background:var(--bg);color:var(--t1);font:600 var(--f3)/1.45 var(--ui);-webkit-font-smoothing:antialiased}
+body{height:460vh;height:460lvh}
+button,input{font:inherit;color:inherit;background:none;border:0;padding:0}
+button{cursor:pointer}a{color:inherit;text-decoration:none}
+svg{display:block;width:24px;height:24px;fill:currentColor;flex:none}
+:focus-visible{outline:2px solid #fff;outline-offset:3px}input:focus-visible{outline:0}
+h1,h2{font:800 var(--f6)/1.02 var(--head);letter-spacing:-.045em;text-wrap:balance}
+h1{font-size:var(--f7);line-height:.98}
+[hidden]{display:none!important}
+
+.stage{position:fixed;inset:0;overflow:hidden}
+#glow{position:absolute;left:50%;top:50%;width:120px;height:96px;margin:-48px 0 0 -60px;will-change:transform,opacity;opacity:.5}
+#glow canvas{position:absolute;inset:0;opacity:0;transition:opacity .9s}
+.scene{position:absolute;inset:0;perspective:1500px;perspective-origin:50% 46%}
+.cam,.disc{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d;will-change:transform}
+.disc{left:0;top:0}
+.edge{position:absolute;width:900px;height:900px;margin:-450px;border-radius:50%;will-change:transform;outline:1px solid transparent;background:conic-gradient(from 270deg,#17171b,#55555f 10%,#e4e4ec 22%,#8a8a96 28%,#2a2a30 42%,#0c0c0f 60%,#101014)}
+#ring{position:absolute;will-change:transform}
+.shade{position:absolute;border-radius:50%;will-change:opacity;background:linear-gradient(100deg,rgb(8 8 10/.94) 6%,rgb(8 8 10/.5) 40%,rgb(8 8 10/0) 70%)}
+#lip{position:absolute;border-radius:50%;background:conic-gradient(from 270deg,rgb(255 255 255/.06),rgb(255 255 255/.7) 25%,rgb(255 255 255/.06) 50%);mask:radial-gradient(farthest-side,#0000 60.6%,rgb(0 0 0/.5) 60.75%,rgb(0 0 0/.5) 60.9%,#0000 61.05%,#0000 calc(100% - 5px),#000 calc(100% - 3px))}
+#gap{position:absolute;background:#09090B}
+#pin{position:absolute;width:104px;height:180px;margin:-126px 0 0 -52px;will-change:transform;filter:drop-shadow(0 10px 18px rgb(0 0 0/.5))}
+#pin path{fill:color-mix(in srgb,var(--live) calc(var(--lamp,0)*100%),#fff)}
+#won{position:absolute;left:0;top:0;border-radius:20px;object-fit:cover;will-change:transform;transform-origin:50% 50%;background:var(--s2)}
+.fade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,rgb(8 8 10/.97) 8%,rgb(8 8 10/.8) 34%,rgb(8 8 10/0) 58%)}
+
+header{position:fixed;z-index:5;top:24px;left:var(--edge);right:var(--edge);display:flex;align-items:center;height:48px}
+.logo{display:flex;align-items:center;gap:12px;font:800 var(--f4)/1 var(--head);letter-spacing:-.045em}
+.logo svg{width:32px;height:32px}
+.press{transition:background-color .18s,color .18s,scale .32s var(--spring)}
+.press:active{scale:.96;transition-duration:.18s,.18s,.08s}
+.pill{height:56px;border-radius:28px;padding:0 28px;display:inline-flex;align-items:center;justify-content:center;gap:10px;font-weight:700;font-size:var(--f2);background:var(--fill);white-space:nowrap}
+.pill.white{background:#fff;color:var(--ink)}
+header .pill{margin-left:auto;height:48px;padding:0 20px}
+@media (hover:hover){.pill:hover{background:rgb(255 255 255/.18)}.pill.white:hover{background:#E6E6E8}}
+
+.shot{position:fixed;left:var(--edge);width:min(620px,calc(100vw - 2*var(--edge)));bottom:max(64px,11vh);will-change:transform,opacity}
+.shot p{color:var(--t2);margin-top:24px;max-width:30em}
+form{display:flex;margin-top:40px;background:var(--s1);border-radius:36px;padding:8px;max-width:520px}
+form input{flex:1;min-width:0;height:56px;padding:0 20px;font-weight:600;font-size:var(--f2)}
+form input::placeholder{color:var(--t3)}
+#rooms{margin-top:32px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.room{display:flex;align-items:center;height:48px;border-radius:24px;background:var(--fill);font-size:var(--f2);font-weight:700}
+.room a{display:flex;gap:10px;height:100%;align-items:center;padding:0 4px 0 20px;border-radius:24px}
+.room span{color:var(--t2);font-weight:600}
+.room button{width:36px;height:48px;display:grid;place-items:center;color:var(--t3)}
+.room button svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+@media (hover:hover){.room:hover{background:rgb(255 255 255/.18)}.room button:hover{color:#fff}}
+#s2 h2,#s3 h2{max-width:8.5em}#s2 p{max-width:24em}
+@media (min-width:768px){#s1{left:calc(50% - 200px);width:400px;top:calc(54vh - 200px);height:400px;display:flex;flex-direction:column;justify-content:center;text-align:center}#s1 h2{font-size:clamp(36px,5.6vh,60px)}#s1 p{font-size:var(--f3);padding:0 24px}}
+#s3 .pill{margin-top:40px}
+
+@media (max-width:767px){
+  header{top:16px}.logo{font-size:20px}.logo svg{width:28px;height:28px}
+  h2{font-size:var(--f5)}
+  html{font-size:var(--f2)}
+  .shot{bottom:32px}.shot p{margin-top:16px}form{margin-top:24px}
+  .w{display:none}form{flex-wrap:wrap;border-radius:var(--r)}form input{flex:1 0 100%;height:48px}form .pill{flex:1;border-radius:20px}
+  #rooms{margin-top:16px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:calc(-1*var(--edge));padding-right:var(--edge)}
+  .room{flex:none}
+  .fade{background:linear-gradient(0deg,rgb(8 8 10/.96) 26%,rgb(8 8 10/.7) 48%,rgb(8 8 10/0) 68%)}
+}
+</style>
+</head>
+<body>
+<div class="stage" aria-hidden="true">
+  <div id="glow"><canvas width="120" height="96"></canvas><canvas width="120" height="96"></canvas></div>
+  <div class="scene"><div class="cam" id="cam"><div class="disc" id="disc"><canvas id="ring"></canvas><i id="gap"></i></div><i id="lip"></i><div class="shade" id="shade"></div><svg id="pin" viewBox="-14 -9 28 48"><path d="M-13 1Q-14-8-5-8H5Q14-8 13 1 12 8 3.400 34 0 41-3.400 34-12 8-13 1Z"/></svg></div></div>
+  <div class="fade" id="fade"></div>
+  <img id="won" alt="">
+</div>
+
+<header><a class="logo" href="#"><svg viewBox="0 0 32 32"><circle cx="16" cy="17" r="13.500" fill="none" stroke="currentColor" stroke-width="2.400"/><path d="M16 17V7a10 10 0 0 1 7.070 2.930ZM16 17h10a10 10 0 0 1-2.930 7.070ZM16 17v10a10 10 0 0 1-7.070-2.930ZM16 17H6a10 10 0 0 1 2.930-7.070Z"/><path d="M16 9.500 13.600 3.800a2.700 2.700 0 1 1 4.800 0Z"/></svg>Reelette</a>
+<a class="pill press" href="#"><svg viewBox="0 0 24 24"><path d="M19.600 5.300A17.500 17.500 0 0 0 15.200 4l-.6 1.200a16 16 0 0 0-5.200 0L8.800 4a17.500 17.500 0 0 0-4.400 1.300C1.700 9.400.9 13.400 1.300 17.300A17.700 17.700 0 0 0 6.700 20l1.200-1.900a11 11 0 0 1-1.800-.9l.5-.3a12.600 12.600 0 0 0 10.800 0l.5.3c-.6.4-1.200.7-1.800.9l1.200 1.900a17.700 17.700 0 0 0 5.400-2.700c.4-4.500-.7-8.500-3.100-12ZM8.500 14.900c-1.100 0-1.900-1-1.900-2.100s.8-2.200 1.900-2.200 2 1 1.900 2.200c0 1.100-.8 2.100-1.900 2.100Zm7 0c-1.100 0-1.900-1-1.900-2.100s.8-2.200 1.900-2.200 2 1 1.900 2.200c0 1.100-.8 2.100-1.900 2.100Z"/></svg><span>Войти<span class="w"> через Discord</span></span></a></header>
+
+<main>
+  <section class="shot" id="s0">
+    <h1>Колесо выберет фильм</h1>
+    <p>Друзья кидают фильмы в одну комнату, колесо решает, что смотреть сегодня.</p>
+    <form id="create"><input placeholder="Название комнаты" maxlength="60" aria-label="Название комнаты" autocomplete="off"><button class="pill white press">Создать комнату</button></form>
+    <div id="rooms" aria-label="Ваши комнаты"></div>
+  </section>
+  <section class="shot" id="s1"><h2>Каждый кидает своё</h2><p>Колесо делится между людьми поровну. Голос за фильм расширяет его сектор.</p></section>
+  <section class="shot" id="s2"><h2>Крутится у всех сразу</h2><p>Один нажал, и колесо поехало на каждом экране в комнате.</p></section>
+  <section class="shot" id="s3"><h2>Осталось посмотреть</h2><p>После фильма каждый ставит оценку от 1 до 10.</p><button class="pill white press" data-top>Создать комнату</button></section>
+</main>
+<script src="demo.js"></script>
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], TAU = Math.PI * 2;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, sm = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ================= Колесо: один раз рисуется в текстуру, дальше двигается только transform ================= */
+const films = ['Человек-паук: Паутина вселенных', 'Форрест Гамп', 'Крёстный отец', 'Шрэк', 'Джокер', 'Дюна', 'Криминальное чтиво', 'Матрица', 'Назад в будущее', 'Терминатор', '12 разгневанных мужчин', 'Драйв', 'Один дома', 'Интерстеллар', 'Отель «Гранд Будапешт»', 'Начало', 'Бешеные псы', 'Унесённые призраками', 'Паразиты', 'Джанго освобождённый', 'Тайна Коко', 'Побег из Шоушенка'].map(t => window.DEMO.films.find(f => f.title === t));
+const HERO = 0, N = films.length, HR = .37;
+let VW, VH, phone, R, shown = -1;
+const ring = $('#ring'), g = ring.getContext('2d'), imgs = films.map(f => { const i = new Image(); i.src = f.poster; return i; });
+function draw() {
+  const S = R * 2 + 48, half = Math.PI / N; ring.width = ring.height = S; ring.style.margin = `${-S / 2}px`;
+  g.translate(S / 2, S / 2); g.beginPath(); g.arc(0, 0, R + 20, 0, TAU); g.fillStyle = '#0E0E11'; g.fill(); g.strokeStyle = '#2B2B30'; g.lineWidth = 3; g.stroke();
+  g.imageSmoothingQuality = 'high';
+  const cw = 2 * R * Math.sin(half), Ri = R * (1 - HR), a = half - 3 / R, b = half - 3 / Ri, r = 16, pt = (rad, t) => [Math.sin(t) * rad, -Math.cos(t) * rad];
+  imgs.forEach((im, i) => {
+    g.save(); g.rotate(i / N * TAU); g.beginPath();
+    g.arc(0, 0, R, -Math.PI / 2 - a + r / R, -Math.PI / 2 + a - r / R); g.quadraticCurveTo(...pt(R, a), ...pt(R - r, a)); g.lineTo(...pt(Ri + r, b)); g.quadraticCurveTo(...pt(Ri, b), ...pt(Ri, b - r / Ri));
+    g.arc(0, 0, Ri, -Math.PI / 2 + b - r / Ri, -Math.PI / 2 - b + r / Ri, true); g.quadraticCurveTo(...pt(Ri, -b), ...pt(Ri + r, -b)); g.lineTo(...pt(R - r, -a)); g.quadraticCurveTo(...pt(R, -a), ...pt(R, -a + r / R)); g.closePath();
+    g.clip(); const h = Math.max(R * HR * 1.03, cw * 1.5), w = h / 1.5; if (im.naturalWidth) g.drawImage(im, -w / 2, -R, w, h); g.restore();
+  });
+}
+const lamps = $$('#glow canvas'); let flip = 0;
+function light(i) { // свет — размытый постер под стрелкой
+  if (i === shown || !imgs[i]?.naturalWidth) return; shown = i;
+  const c = lamps[flip ^= 1], k = c.getContext('2d'); k.reset(); k.filter = 'blur(12px) saturate(1.4)'; k.drawImage(imgs[i], -10, -40, 140, 210); k.filter = 'none'; k.globalCompositeOperation = 'destination-in'; k.setTransform(1, 0, 0, .8, 0, 9.6);
+  const m = k.createRadialGradient(60, 48, 0, 60, 48, 60); m.addColorStop(0, '#000'); m.addColorStop(.45, 'rgba(0,0,0,.45)'); m.addColorStop(1, 'transparent'); k.fillStyle = m; k.fillRect(-20, -20, 200, 200);
+  c.style.opacity = 1; lamps[flip ^ 1].style.opacity = 0;
+}
+const edges = [-6, -13, -20, -27, -34, -41, -48].map(z => { const e = document.createElement('i'); e.className = 'edge'; e.z = z; e.style.filter = `brightness(${1 + z * .016})`; $('#cam').prepend(e); return e; });
+
+/* ================= Планы камеры: x, y — место центра в долях экрана, k — масштаб, наклоны, оборот колеса ================= */
+let SHOTS;
+function layout() {
+  VW = innerWidth; VH = innerHeight; phone = VW < 768; const nr = phone ? 760 : 1200; if (nr !== R) { R = nr; draw(); }
+  edges.forEach(e => e.style.transform = `translateZ(${e.z}px) scale(${(R + 21) / 450})`);
+  for (const id of ['#shade', '#lip']) Object.assign($(id).style, { width: R * 2 + 44 + 'px', height: R * 2 + 44 + 'px', margin: `${-R - 22}px`, transform: 'translateZ(2px)' });
+  const hw = R * Math.sin(Math.PI / N), H = R * HR + 8; Object.assign($('#gap').style, { width: hw * 2 + 'px', height: H + 'px', margin: `${-R - 4}px 0 0 ${-hw}px`, transformOrigin: `${hw}px ${R + 4}px`, transform: `rotateZ(${HERO / N}turn)`, clipPath: `polygon(0 0,100% 0,${50 + 50 * (1 - HR)}% 100%,${50 - 50 * (1 - HR)}% 100%)` });
+  $('.scene').style.perspective = VH * 1.66 + 'px';
+  const fit = Math.min(VH * .84, VW * .92) / 2 / R, big = (phone ? VW * .62 : Math.min(360, VH * .38)) / (2 * R * Math.sin(Math.PI / N));
+  SHOTS = phone ? [
+    { x: .62, y: .62, k: VH * .4 / R, rx: -30, ry: -24, rz: -6, turn: 0, sh: .8, fd: 1 },
+    { x: .5, y: .33, k: fit, rx: 0, ry: 0, rz: 0, turn: .12, sh: 0, fd: .35 },
+    { x: .5, y: .14 + big * R / VH, k: big, rx: 0, ry: 0, rz: 0, turn: 1, sh: 0, fd: .6 },
+    { x: .5, y: .62 + big * R / VH, k: big * .9, rx: 0, ry: 0, rz: 0, turn: 1, sh: 0, fd: 1 },
+  ] : [
+    { x: .5 + VH * .43 / VW, y: 1.35, k: VH * 1.12 / R, rx: -32, ry: -24, rz: -4, turn: 0, sh: 1, fd: 1 },
+    { x: .5, y: .54, k: fit, rx: 0, ry: 0, rz: 0, turn: .12, sh: 0, fd: 0 },
+    { x: .74, y: .2 + big * R / VH, k: big, rx: 0, ry: 0, rz: 0, turn: 1, sh: 0, fd: 1 },
+    { x: .7, y: .82 + big * R / VH, k: big * .9, rx: 0, ry: 0, rz: 0, turn: 1, sh: 0, fd: .8 },
+  ];
+  const w = phone ? Math.min(VW * .52, VH * .3) : Math.min(400, VH * .44); Object.assign($('#won').style, { width: w + 'px', height: w * 1.5 + 'px' }); $('#won').w = w;
+  wake();
+}
+
+/* ================= Камера на пружине: прокрутка задаёт цель, а не положение ================= */
+let intro = calm ? 1 : 0, iv = 0, s = 0, sv = 0, mx = 0, my = 0, mvx = 0, mvy = 0, tx = 0, ty = 0, idle = 0, dive = 0, dv = 0, lamp = 0, going = false, last = 0, running = false;
+let ready = false;
+const target = () => clamp(scrollY / (document.body.scrollHeight - innerHeight) * 3, 0, 3);
+function wake() { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
+function spring(x, v, t, r, dt) { const w = TAU / r; for (let i = 0; i < 4; i++) { v += (w * w * (t - x) - 2 * w * v) * dt / 4; x += v * dt / 4; } return [x, v]; }
+function frame(now) {
+  const dt = Math.min(.034, (now - last) / 1000) || .001; last = now;
+  [s, sv] = calm ? [target(), 0] : spring(s, sv, target(), .7, dt);
+  [mx, mvx] = spring(mx, mvx, tx, .9, dt); [my, mvy] = spring(my, mvy, ty, .9, dt); if (ready && intro < 1) [intro, iv] = spring(intro, iv, 1, 1.1, dt); [dive, dv] = spring(dive, dv, going ? 1 : 0, 1.3, dt);
+  if (!calm) idle += dt * .008 * (1 - sm(.2, 1, s)); // в покое колесо чуть ползёт, дальше его крутит прокрутка
+  const i = Math.min(2, Math.floor(s)), t = s - i, e = sm(0, 1, t), a = SHOTS[i], b = SHOTS[i + 1], m = (k, q = e) => lerp(a[k], b[k], q);
+  // масштаб — в логарифме, чтобы наезд был ровным на глаз; оборот на третьем плане разгоняется и тормозит
+  let k = Math.exp(lerp(Math.log(a.k), Math.log(b.k), i === 1 ? sm(.35, 1, t) : e)); const calmer = 1 - sm(0, 1.6, s) * .8;
+  let x = m('x', i === 1 ? sm(.2, 1, t) : e) * VW, y = m('y', i === 1 ? sm(.35, 1, t) : e) * VH;
+  const base = -HERO / N, turn = base + (1 - m('turn')) * -1 + idle * (1 - sm(1, 2, s)) + .4 / N * (1 - sm(0, 1, s)) + idle % (1 / N) * 0;
+  k *= (1 + dive * 2.4) * lerp(1.25, 1, intro); y += dive * R * k * .7; x = lerp(x, VW / 2, dive);
+  $('#cam').style.transform = `translate3d(${x - VW / 2}px,${y - VH / 2}px,0) scale3d(${k},${k},${k}) rotateX(${(m('rx') - my * 4 * calmer) * (1 - dive)}deg) rotateY(${(m('ry') + mx * 5 * calmer - 16 * (1 - intro)) * (1 - dive)}deg) rotateZ(${m('rz')}deg)`;
+  $('.stage').style.opacity = sm(0, .7, intro); $('#disc').style.transform = `rotateZ(${turn}turn)`;
+  $('#pin').style.transform = `translate3d(0,${-R}px,26px) scale(${Math.min(.8, lerp(.3, .42, sm(0, 1, s)) / k)})`; $('#pin').style.opacity = 1 - sm(2.05, 2.3, s);
+  $('#shade').style.opacity = m('sh') * (1 - dive); $('#fade').style.opacity = m('fd') * (1 - dive);
+  const om = Math.abs(sv) * (i === 1 ? 1 : 0); lamp = lerp(lamp, clamp(om * 1.6), .15); $('#pin').style.setProperty('--lamp', lamp.toFixed(2));
+  // постер под стрелкой светит в комнату
+  const up = ((Math.round(-turn * N) % N) + N) % N; if (Math.abs(sv) < .5) light(up);
+  const gs = Math.max(VW * 1.1, 900) / 120; $('#glow').style.transform = `translate(${x - VW / 2}px,${lerp(-VH * .1, 0, sm(2, 3, s))}px) scale(${gs})`; $('#glow').style.opacity = lerp(.34, .8, sm(2.2, 3, s)) * (1 - dive);
+  // последний план: постер выходит из сектора, колесо уходит вниз
+  const p = sm(2.12, 2.92, s), won = $('#won'), W = won.w, chord = 2 * R * Math.sin(Math.PI / N) * k, H0 = Math.max(R * HR * 1.03 * k, chord * 1.5), w0 = H0 / 1.5;
+  won.style.visibility = $('#gap').style.visibility = p > .001 ? '' : 'hidden';
+  const px = lerp(x, VW * (phone ? .5 : .7), p), y0 = y - R * k + H0 / 2, py = lerp(y0, VH * (phone ? .33 : .47), p), q = 1 - clamp(p * 1.4), cut = (w0 - chord) / 2 / w0 + .002, low = (w0 - chord * (1 - HR)) / 2 / w0, dn = 1 - R * HR * k / H0;
+  won.style.transform = `translate(${px - W / 2}px,${py - W * .75}px) scale(${lerp(w0 / W, 1, p)}) rotate(${(1 - p) * p * -6}deg)`;
+  won.style.clipPath = q > 0 ? `polygon(${cut * q * 100}% 0,${100 - cut * q * 100}% 0,${100 - low * q * 100}% ${100 - dn * q * 100}%,${low * q * 100}% ${100 - dn * q * 100}%)` : '';
+  $$('.shot').forEach((el, n) => { const c = s - n, o = (n === 3 ? sm(-.4, -.08, c) : n === 0 ? 1 - sm(.1, .42, c) : sm(-.42, -.12, c) * (1 - sm(.14, .42, c))) * (1 - clamp(dive * 3)); el.style.opacity = o; el.style.transform = `translateY(${-c * (phone ? 60 : 120)}px)`; el.style.visibility = o < .01 ? 'hidden' : ''; });
+  const still = Math.abs(s - target()) + Math.abs(sv) < 1e-4 && Math.abs(mvx) + Math.abs(mvy) < 1e-3 && !going;
+  if ((still && (calm || s > 1)) || document.hidden) running = false; else requestAnimationFrame(frame);
+}
+addEventListener('scroll', wake, { passive: true }); addEventListener('resize', layout); document.addEventListener('visibilitychange', wake);
+if (!calm && matchMedia('(hover:hover)').matches) addEventListener('pointermove', e => { tx = e.clientX / VW * 2 - 1; ty = e.clientY / VH * 2 - 1; wake(); });
+
+/* ================= Комнаты и создание ================= */
+let rooms = [[window.DEMO.room, 'вчера'], ['Новый год', 'неделю назад'], ['Аниме', '3 недели назад']];
+function draws() { $('#rooms').hidden = !rooms.length; $('#rooms').innerHTML = rooms.map(([n, t], i) => `<div class="room"><a href="b-room.html" data-go>${n}<span>${t}</span></a><button data-x="${i}" aria-label="Убрать «${n}» из списка"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></button></div>`).join(''); }
+draws();
+$('#rooms').addEventListener('click', e => {
+  const x = e.target.closest('[data-x]'); if (!x) return;
+  const el = x.parentElement, rest = [...el.parentElement.children].filter(c => c !== el), was = new Map(rest.map(c => [c.querySelector('a').firstChild.data, c.getBoundingClientRect()]));
+  rooms.splice(+x.dataset.x, 1); draws();
+  if (!calm) $$('.room').forEach(c => { const a = was.get(c.querySelector('a').firstChild.data), b = c.getBoundingClientRect(); a && c.animate([{ transform: `translate(${a.left - b.left}px,${a.top - b.top}px)` }, { transform: 'none' }], { duration: 480, easing: getComputedStyle(document.documentElement).getPropertyValue('--spring') }); });
+});
+// наезд до конца: колесо закрывает экран, дальше открывается комната
+function enter() { if (going) return; going = true; wake(); setTimeout(() => location.href = 'b-room.html', calm ? 0 : 760); }
+$('#create').addEventListener('submit', e => { e.preventDefault(); enter(); });
+document.addEventListener('click', e => { if (e.target.closest('[data-go]')) { e.preventDefault(); enter(); } if (e.target.closest('[data-top]')) enter(); });
+addEventListener('pageshow', e => { if (e.persisted) { going = false; dive = dv = 0; wake(); } });
+
+$('#won').src = films[HERO].poster; layout();
+Promise.allSettled(imgs.map(i => i.decode())).then(() => { draw(); ready = true; wake(); });
+</script>
+</body>
+</html>

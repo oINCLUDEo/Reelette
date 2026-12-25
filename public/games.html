@@ -1,84 +1,101 @@
 <!doctype html>
-<html lang="ru" data-pal="ulya">
+<html lang="ru" data-pal="noir">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Во что играем · Reelette</title>
+<title>Во что сыграть</title>
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style> <!-- только здесь, не в файле стилей: браузер проверяет правило раньше, чем файл пришёл -->
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<meta name="theme-color" content="#0E0E0E">
-<script>try { var p = JSON.parse(localStorage.getItem('kk_pal')); if (p) document.documentElement.dataset.pal = p; } catch (e) {}</script>
+<meta name="theme-color" content="#0A0A0C">
+<script>try { if (localStorage.kk_palPicked === 'true') document.documentElement.dataset.pal = JSON.parse(localStorage.kk_pal); if (localStorage.kk_lite === 'true') document.documentElement.classList.add('fx-lite'); } catch (e) {}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&family=Wix+Madefor+Display:wght@800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/games.css">
 </head>
-<body class="gp">
-<header class="gp-top">
-  <div class="gp-bar">
-    <a class="gp-pill" id="backLink" href="/"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>К колесу</a>
-    <span class="gp-room" id="roomName"></span>
-  </div>
-</header>
+<body>
+<!-- сцена выбора лежит под страницей: обложки сходят с сетки прямо на неё -->
+<canvas id="wheel" aria-hidden="true"></canvas>
+<canvas id="snow" aria-hidden="true"></canvas>
 
-<main class="gp-wrap">
-  <section class="gp-hero">
-    <h1>Во что играем</h1>
-    <p class="gp-lead">Общий список игр компании. Добавляйте из Steam и не только, отмечайте, во что хотите играть.</p>
-    <p class="gp-stats" id="stats"></p>
-  </section>
+<div id="page">
+  <header class="ui">
+    <a id="back" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3.5M11.5 4l-8 8 8 8"/></svg><span id="roomName"></span></a>
+    <div id="me"></div>
+  </header>
 
-  <!-- на широком экране две колонки: колесо слева и стоит на месте, список справа -->
-  <div class="gp-cols">
-  <aside class="gp-aside">
-  <section class="gp-spin" aria-label="Колесо игр">
-    <div class="sp-copy">
-      <h2>Не можете выбрать?</h2>
-      <p class="sp-lead">Колесо выбивает игры со статусом «Хотим» по одной, пока не останется одна. Чем больше «Хочу», тем уже сектор и тем реже игра вылетает. Победившая переходит в «Играем».</p>
-      <p class="sp-left" id="spinLeft"></p>
-      <p class="sp-now" id="spinNow" aria-live="polite"></p>
-      <div class="sp-hist" id="spinHist"></div>
+  <main>
+    <div class="head ui">
+      <h1>Во что сыграть <span id="count"></span></h1>
+      <div class="add" id="add" hidden>
+        <div class="add-in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><input id="q" type="search" placeholder="Добавить игру" aria-label="Добавить игру" autocomplete="off" maxlength="100" enterkeyhint="search" role="combobox" aria-controls="results" aria-expanded="false"></div>
+        <div id="results" role="listbox" aria-label="Нашлось" hidden></div>
+      </div>
+      <!-- состав: кто сегодня играет; нажал на лицо — вошёл или вышел, для всех -->
+      <div id="crew" role="group" aria-label="Кто играет" hidden></div>
+      <div class="acts"><button id="sortBtn" class="bt" hidden></button><button id="pickBtn" class="go" hidden>Выбрать за нас</button></div>
     </div>
-    <div class="sp-wheel">
-      <div class="wheel-box">
-        <canvas id="wheel"></canvas>
-        <button id="spinBtn" class="hub-btn" title="Крутить"><span class="hub-label">Крутить</span><span class="hub-sub" id="hubSub"></span></button>
-        <div class="pointer"><svg viewBox="0 0 40 52"><path d="M20 50 3 14A18 18 0 1 1 37 14Z"/></svg></div>
+
+    <section id="tonight" aria-label="Сегодня играем" hidden><p class="ui">Сегодня играем</p><div class="list"></div></section>
+    <!-- группы (games.js GROUPS): игры сами встают в свою, руками ничего не раскладывают -->
+    <div id="groups" hidden>
+      <div class="pop-wrap ui">
+        <button class="bt" id="viewBtn" aria-haspopup="true" aria-expanded="false" aria-controls="viewMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg><span></span></button>
+        <div class="pop" id="viewMenu" hidden></div>
       </div>
     </div>
-  </section>
-  </aside>
+    <div id="none" role="status" hidden></div>
+    <section id="past" class="ui" aria-label="Наши вечера" hidden></section>
+  </main>
+</div>
 
-  <div class="gp-main">
-  <section class="gp-add" aria-label="Добавить игру">
-    <div class="gp-search">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-      <input id="q" type="search" placeholder="Найти игру: Steam и не только" autocomplete="off" maxlength="100" aria-controls="results" aria-expanded="false">
-    </div>
-    <div class="gp-results" id="results" role="listbox" hidden></div>
-  </section>
-
-  <nav class="gp-filters" aria-label="Фильтры">
-    <div class="gp-seg" id="statusSeg" role="tablist"></div>
-    <div class="gp-right">
-      <div class="gp-chips" id="formatChips"></div>
-      <div class="gp-seg sm" id="sortSeg" aria-label="Сортировка"></div>
-    </div>
-  </nav>
-
-  <section class="gp-grid" id="grid" aria-live="polite"></section>
-  <p class="gp-empty" id="empty" hidden></p>
+<!-- «Выбрать за нас»: слова поверх сцены -->
+<section id="stage" aria-label="Выбираем игру" hidden>
+  <p id="left" role="status"></p>
+  <button class="bt bt-ico" id="stageX" aria-label="К списку"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <svg id="pin" viewBox="0 0 22 15" aria-hidden="true"><path d="M9.4 13.9 1.3 3.5A2 2 0 0 1 2.9.3h16.2a2 2 0 0 1 1.6 3.2l-8.1 10.4a2 2 0 0 1-3.2 0Z"/></svg>
+  <div class="under">
+    <div id="now"><h2 id="cur">&nbsp;</h2><p id="curMeta"></p></div>
+    <div id="winRow"></div>
   </div>
-  </div>
-</main>
+</section>
 
-<dialog class="gp-sheet" id="sheet" aria-labelledby="shTitle">
-  <div class="sh-in" id="sheetBody"></div>
-</dialog>
+<!-- подробности: обложка та же, что в сетке -->
+<div class="dlg" id="gameModal" aria-labelledby="gTitle" hidden>
+  <div class="dlg-card">
+    <div class="cov" id="gCov"></div>
+    <div class="g-top"><h2 id="gTitle"></h2><p id="gFacts"></p><p id="gStats"></p><p id="gPlayed"></p></div>
+    <div class="g-mid" id="gMid"></div>
+    <div class="g-bot">
+      <div class="g-want"><span class="faces" id="gPeople"></span><span class="m" id="gNo"></span></div>
+      <div class="g-want"><div class="pick" id="gMark" role="group" aria-label="Мой ответ"><span class="pick-ind"></span><button data-mark="want">Хочу</button><button data-mark="skip">Мимо</button></div><button class="bt" id="gPlay"></button></div>
+      <div class="g-end"><a id="gLink" target="_blank" rel="noopener"></a><button id="gOff"></button><button id="gDel">Удалить</button><span id="gBy"></span></div>
+    </div>
+    <button class="dlg-x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+</div>
+
+<!-- «Разобрать»: колода игр без моего ответа -->
+<div class="dlg" id="deck" aria-label="Разобрать игры" hidden>
+  <div class="dlg-card">
+    <div id="dScreen" aria-hidden="true"></div>
+    <button class="d-out" data-close><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3.5M11.5 4l-8 8 8 8"/></svg>К списку</button>
+    <p id="dCount" role="status"></p>
+    <span id="dMe"></span>
+    <div id="dPile"></div>
+    <div id="dText"><h2 id="dTitle"></h2><p id="dFacts"></p></div>
+    <div id="dActs"><button data-d="back">Назад</button><button class="bt" data-d="skip">Мимо</button><button class="bt bt-main" data-d="want">Хочу</button><button data-d="later">Позже</button></div>
+  </div>
+</div>
 
 <div class="toasts" id="toasts"></div>
+<script src="/core.js"></script>
+<script src="/motion.js"></script>
 <script src="/wheel.js"></script>
+<script src="/lantern.js"></script>
+<script src="/season.js"></script>
 <script src="/games.js"></script>
 </body>
 </html>

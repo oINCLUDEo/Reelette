@@ -1,0 +1,203 @@
+/* Сцена комнаты (scene.js): холст, название под меткой, «Крутить» с вариантами, капсула, победитель, полка, то, что летит.
+   Здесь же правило, по которому на прокруте гаснет весь интерфейс: класс .ui в room.html. */
+body { height: 100dvh; overflow: hidden; }
+
+/* ---------- холст ---------- */
+.scene { position: fixed; inset: 0; z-index: var(--z-scene); }
+#wheelBox { position: absolute; inset: 0; }
+#wheel { display: block; width: 100%; height: 100%; }
+#snow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } /* зима (season.js) */
+#pointer { display: none; } /* метку объёмной сцены рисует сам холст */
+/* без WebGL2: плоское колесо (wheel.js) квадратом между капсулой и названием, метка — DOM */
+.flat #wheelBox { inset: 92px var(--side, 0px) auto 0; margin: auto; width: min(calc(100dvh - 332px), calc(var(--free, 100vw) - 32px)); aspect-ratio: 1; }
+.flat #pointer { display: block; position: absolute; left: 50%; top: -8px; width: 28px; transform: translateX(-50%); transform-origin: 50% 0; }
+#pointer svg { display: block; width: 100%; height: auto; fill: var(--lamp); stroke: none; }
+
+/* ---------- под меткой ---------- */
+.under { position: fixed; z-index: var(--z-ui); left: calc(50% - var(--side, 0px) / 2); bottom: var(--m); translate: -50% 0; width: min(880px, calc(var(--free, 100vw) - 32px)); display: grid; justify-items: center; gap: 24px; text-align: center; pointer-events: none; }
+.under :is(button, a, input, label, .spin-opts) { pointer-events: auto; }
+#now { position: relative; display: grid; justify-items: center; gap: 8px; width: 100%; }
+#current { position: relative; max-width: 100%; font-size: var(--t44); line-height: 1.1; user-select: none; transition: opacity .25s .1s; }
+#current.long { font-size: var(--t28); line-height: 1.15; }
+/* поля наружу: обрезка по двум строкам не должна срезать последнюю букву и хвосты «у», «р» */
+#currentTitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0 -.1em -.14em; padding: 0 .1em .14em; }
+.roll-old { position: absolute; margin: 0 !important; pointer-events: none; } /* уходящее значение (roll) */
+#current.out { color: var(--tx3); }
+#current.out + #nowMeta { opacity: 0; visibility: hidden; }
+#nowMeta { min-height: 24px; line-height: 24px; max-width: 100%; color: var(--tx2); font-variant-numeric: tabular-nums; white-space: nowrap; transition: opacity .25s .1s; }
+/* с 1920 строка фактов и кнопки растут вместе с названием */
+#nowMeta, #nowVote, .win-row .bt:not([data-watch]) { font-size: clamp(15px, .8vw, 20px); }
+:is(#spinBtn:not(.count), #wheelAddBtn, .win-row [data-watch]) { font-size: clamp(20px, 1.06vw, 27px); }
+.by { display: inline-flex; align-items: center; gap: 8px; max-width: 13.4em; vertical-align: top; color: var(--tx); font-weight: 600; line-height: 24px; }
+.by > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.by .ava { width: 24px; height: 24px; font-size: 13px; flex: none; }
+/* быстрый ход: названия не мелькают, стоит тихая подпись */
+#nowQuiet { position: absolute; inset: 0; display: grid; place-items: center; font-size: 17px; font-weight: 600; color: var(--tx2); opacity: 0; transition: opacity .12s; pointer-events: none; }
+#now.fast > :is(#current, #nowMeta) { opacity: 0; visibility: hidden; transition: opacity .15s, visibility 0s .15s; } /* чего не видно, туда не заходит и Tab */
+#now.fast > #nowQuiet { opacity: 1; transition: opacity .3s .2s; }
+
+/* открыты варианты: плашка встаёт на место названия */
+#now { transition: opacity .2s; }
+#now:has(+ .open) { opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s .2s; }
+
+/* сердечко, «Крутить» и стрелка: бока почти одной ширины, поэтому «Крутить» стоит ровно под меткой */
+.spin-row { position: relative; display: flex; align-items: center; gap: 4px; isolation: isolate; will-change: opacity; transition: opacity .25s; }
+#nowVote { width: 64px; min-height: 64px; margin-right: 4px; padding: 0; gap: 6px; border-radius: 32px; font-variant-numeric: tabular-nums; }
+#nowVote b:empty { display: none; }
+#nowVote[aria-pressed="true"] { color: var(--lamp); }
+#nowVote[aria-pressed="true"] svg { fill: currentColor; }
+.go, .win-row [data-watch] { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-width: 176px; height: 64px; padding: 0 36px; border-radius: 32px; background: var(--lamp); color: var(--on-lamp); font: 800 20px/24px var(--font-big); letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; transition: scale .16s, background-color .2s; }
+.go:active:not(:disabled), .go.press, .win-row [data-watch]:active { scale: .96; }
+@media (hover: hover) { :is(.go, .win-row [data-watch]):hover:not(:disabled) { background: color-mix(in srgb, var(--lamp) 86%, #fff); } }
+#spinBtn > svg { display: none; }
+#spinBtn[data-act="lock"] > svg { display: block; }
+#spinBtn:not(:has(+ [hidden])) { border-radius: 32px 12px 12px 32px; }
+#spinBtn[data-act="lock"] { background: var(--s2); color: var(--tx2); }
+#spinBtn.count { font-size: 28px; }
+#spinOptBtn { min-width: 0; width: 60px; padding: 0 4px 0 0; border-radius: 12px 32px 32px 12px; }
+#spinOptBtn svg { transition: rotate var(--ui-t) var(--ui); }
+#spinOptBtn[aria-expanded="true"] svg { rotate: 180deg; }
+/* варианты: одна плашка с кнопкой, кнопка — её нижний край. Главный выбор ближе всего к пальцу, меняются строки выше него */
+.spin-opts { position: absolute; z-index: -1; left: -12px; right: -12px; bottom: -12px; display: grid; gap: 4px; padding: 16px 12px 88px; border-radius: 28px 28px 44px 44px; background: var(--s1); font-weight: 600; text-align: left; }
+.spin-opts .sw { min-height: 44px; padding: 0 12px; }
+.spin-opts .sw .pick { padding: 4px; margin-right: -12px; }
+.spin-opts .sw .pick button { min-height: 32px; padding: 0 10px; }
+.spin-opts > .pick { margin-top: 8px; }
+.spin-opts .dur { display: grid; grid-template-columns: 1fr auto; padding: 8px 12px 4px; row-gap: 4px; }
+.spin-opts .dur input { grid-column: 1 / -1; }
+.spin-opts .dur b { font-variant-numeric: tabular-nums; }
+.spin-opts > .bt { margin-bottom: 4px; }
+
+/* ---------- победитель ---------- */
+.po-big { position: fixed; z-index: 39; overflow: hidden; border-radius: 4.5% / 3%; background: var(--c, var(--s3)) center/cover; will-change: transform; }
+.po-big :is(img, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s; }
+.po-big .on { opacity: 1; }
+.po-big b { position: absolute; inset: 10%; font: 800 28px/1.1 var(--font-big); }
+.po-out { position: fixed; z-index: 39; inset: 0 0 auto; overflow: hidden; pointer-events: none; }
+.po-out .po-big { position: absolute; transition: filter .35s; }
+.po-out .dim { filter: brightness(.3); }
+.win .scene { pointer-events: none; }
+.flat .win .scene { opacity: .08; }
+.flat .scene { transition: opacity .5s; }
+.win .under { width: min(1120px, calc(var(--free, 100vw) - 32px)); }
+.win #current { font-size: var(--t72); }
+.win #current.long { font-size: var(--t44); line-height: 1.1; }
+.win #currentTitle { -webkit-line-clamp: 4; } /* у победителя название видно целиком */
+.gain { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; color: var(--lamp); font-weight: 700; vertical-align: top; }
+.win-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; width: 100%; }
+.win-row > div { display: flex; gap: 8px; }
+.win-row > :first-child { justify-content: end; }
+.win-row .bt:not([data-watch]) { min-height: 48px; border-radius: 24px; }
+.win-row .bt-ico { width: 48px; }
+
+/* ---------- капсула и полка ---------- */
+.capsule { position: fixed; z-index: var(--z-ui); left: calc(50% - var(--side, 0px) / 2); top: 20px; translate: -50% 0; border-radius: 24px; background: var(--s2); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; will-change: transform; }
+.cap-say { display: flex; align-items: center; min-height: 48px; padding: 4px 20px; gap: .3em; }
+.cap-say .bt { margin: 0 -16px 0 12px; }
+.capsule .bt { background: var(--s3); }
+@media (hover: hover) { .capsule .bt:hover { background: var(--s4); } }
+#nowLeft b { position: relative; display: inline-block; }
+#nowLeft b span { display: inline-block; }
+:is(.capsule, .shelf) .po { flex: none; display: grid; place-items: center; width: 24px; height: 36px; border-radius: 4px; background: var(--c, var(--s3)) center/cover; font-style: normal; }
+.ask { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 20px 0 14px; border-radius: 24px; } /* слева 14: угол постера не торчит из закругления */
+.ask span { display: flex; white-space: pre; }
+.ask b { max-width: clamp(56px, var(--free, 100vw) - 2 * var(--tr, 420px) - 238px, 320px); overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.rate-card { display: grid; gap: 16px; width: min(464px, calc(100vw - 32px)); padding: 16px; white-space: normal; }
+.capsule:has(.rate-card) { border-radius: 28px; }
+.rate-top { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 16px; }
+.rate-top .po { width: 56px; height: 84px; border-radius: 8px; }
+.rate-top > div { display: grid; justify-items: start; gap: 8px; }
+.rate-top .bt { align-self: start; }
+.rate-top p { display: flex; flex-wrap: wrap; gap: 4px 12px; line-height: 24px; }
+.rate-slot:empty { display: none; }
+/* шкала и оценки остальных: ещё и в карточке «Выпадало» (films.js) */
+.rate-scale:not(.legacy *) { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
+.rate-scale:not(.legacy *) button { height: 44px; border-radius: 12px; background: var(--s3); font-weight: 700; font-variant-numeric: tabular-nums; transition: background-color .12s, scale .16s; }
+.rate-scale:not(.legacy *) button:active { scale: .94; }
+.rate-scale:not(.legacy *) button.on { background: var(--lamp); color: var(--on-lamp); }
+@media (hover: hover) { .rate-scale:not(.legacy *) button:not(.on):hover { background: var(--s4); } }
+.rate-list:not(.legacy *) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.rater { display: flex; align-items: center; gap: 8px; min-height: 32px; font-variant-numeric: tabular-nums; }
+.rater .ava { width: 28px; height: 28px; }
+.rate-clear:not(.legacy *) { margin-left: auto; min-height: 32px; color: var(--tx2); font-weight: 600; }
+.rate-clear.sure:not(.legacy *) { color: var(--tx); }
+.hist-rate:not(.legacy *) { display: grid; gap: 12px; }
+.shelf { position: fixed; z-index: var(--z-ui); left: calc(50% - var(--side, 0px) / 2 - min(50dvh - 166px, 50vw - 16px) - 88px); top: 50%; translate: 0 -60%; display: grid; gap: 12px; }
+.shelf .po { width: 48px; height: 72px; border-radius: var(--r-th); opacity: .5; transition: opacity .2s; }
+.shelf .on { opacity: 1; }
+
+/* ---------- гаснет на прокруте (setCine: body.cine), движение мыши возвращает (body.peek) ----------
+   Слои заведены заранее (will-change): на слабом процессоре это треть потерянного времени в первые полсекунды прокрута */
+.ui { will-change: opacity; transition: opacity .4s; }
+body.cine:not(.peek) .ui:not(:has(:focus-visible)) { opacity: 0; pointer-events: none; }
+body.cine .spin-row, body.cine #wheelAddBtn { opacity: 0; pointer-events: none; transition: opacity .1s .14s; }
+#navMusic { transition: opacity .4s; will-change: opacity; }
+body.cine:not(.peek, .win) #navMusic { opacity: .55; }
+/* музыки нет — на прокруте и у победителя кнопке «Включить музыку» делать нечего */
+body.cine:not(.peek) #navMusic:not(.has, .open) { opacity: 0; visibility: hidden; transition: clip-path var(--move-t) var(--move), translate var(--move-t) var(--move), opacity .4s, visibility 0s .4s; }
+/* в комнате ни одного фильма: добавить их предлагает только кнопка под кольцом */
+body.empty .br { opacity: 0; visibility: hidden; }
+body.karaoke-on :is(.scene, .under, .capsule, .shelf, .corner:not(.tr), #filmsPanel, #sheetScrim, .po-big) { visibility: hidden; } /* караоке и игра занимают всю страницу */
+
+/* ---------- летит по сцене ---------- */
+#reactLayer { position: fixed; inset: 0; z-index: 41; overflow: hidden; pointer-events: none; }
+.rx { position: absolute; left: -32px; top: -32px; width: 64px; height: 64px; display: grid; place-items: center; font-size: 52px; line-height: 1; will-change: transform; }
+.rx .ava { position: absolute; right: -6px; bottom: -4px; width: 24px; height: 24px; font-size: 13px; }
+.says { position: absolute; top: 84px; right: calc(var(--m) + max(0px, var(--side, 0px))); display: grid; justify-items: end; gap: 8px; }
+.say { display: flex; align-items: start; gap: 8px; max-width: 320px; padding: 6px 16px 6px 6px; border-radius: 20px; background: var(--s2); overflow-wrap: anywhere; will-change: transform; }
+.say > span:last-child { padding: 4px 0; }
+.say .nick { font-weight: 700; }
+.say .ava { width: 28px; height: 28px; flex: none; font-size: 13px; }
+.say.guess { color: var(--tx2); }
+.say.close, .say.win { color: var(--lamp); font-weight: 600; }
+
+/* узкое окно: кнопкам победителя нужен весь низ, «Фильмы» легли бы на крестик */
+@media (min-width: 768px) and (max-width: 1023px) { .win .br { visibility: hidden; } }
+
+/* планшет стоя: рядом с правым углом капсуле тесно, она под ним */
+@media (min-width: 768px) and (max-width: 899px) {
+  .capsule { top: 76px; }
+  .ask b { max-width: 44vw; }
+  .says { top: 140px; }
+}
+
+/* ---------- низкое окно ---------- */
+@media (max-height: 559px) and (min-width: 768px) {
+  .under { gap: 12px; }
+  #current { font-size: var(--t28); }
+  .win #current { font-size: var(--t44); }
+  .go, .win-row [data-watch] { height: 56px; }
+  #nowVote { min-height: 56px; }
+  .spin-opts { padding-bottom: 80px; }
+}
+
+/* ---------- телефон ---------- */
+@media (max-width: 767px) {
+  .capsule { top: 72px; }
+  .ask b { max-width: 44vw; }
+  .under { bottom: 88px; gap: 16px; }
+  #current { font-size: var(--t28); line-height: 1.1; }
+  #current.long { font-size: 20px; line-height: 24px; }
+  .by { max-width: 40vw; }
+  .spin-row { width: 100%; }
+  .go, .win-row [data-watch] { height: 56px; border-radius: 28px; }
+  #spinBtn { flex: 1; border-radius: 28px; }
+  #spinBtn:not(:has(+ [hidden])) { border-radius: 28px 12px 12px 28px; }
+  #nowVote { width: 60px; min-height: 56px; border-radius: 28px; }
+  #spinOptBtn { width: 56px; border-radius: 12px 28px 28px 12px; }
+  #wheelAddBtn { width: 100%; }
+  .spin-opts { left: -8px; right: -8px; bottom: -8px; padding: 16px 8px 76px; border-radius: 28px 28px 36px 36px; }
+  .spin-opts .sw .pick button { min-height: 40px; }
+  .rate-scale:not(.legacy *) { grid-template-columns: repeat(5, 1fr); }
+  .win #current { font-size: 36px; }
+  .win #current.long { font-size: 24px; line-height: 28px; }
+  .win #nowMeta { white-space: normal; }
+  .win-row { display: flex; flex-wrap: wrap; justify-content: center; }
+  .win-row > :nth-child(2) { order: -1; flex: 1 0 100%; }
+  .win-row [data-watch] { flex: 1; }
+  .says { top: 128px; } /* под капсулой */
+  .say { max-width: 78vw; }
+  .flat #wheelBox { top: 136px; width: min(calc(100dvh - 440px), calc(100vw - 32px)); }
+  .shelf { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .spin-row, .ui, #navMusic, #current, #nowQuiet { transition-duration: .12s; } }

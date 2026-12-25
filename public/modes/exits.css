@@ -1,0 +1,6 @@
+/* Выход победителя (modes/exits.js): холст за постером и холст перед ним. Постер победителя — .po-big, слой 39 (room.css), название и кнопки выше */
+.exit-fx { position: fixed; inset: 0; z-index: 38; width: 100%; height: 100%; pointer-events: none; }
+.exit-fx.front { z-index: 39; }
+/* в окошке редактора: постер — слой 1 (modes/profile.css) */
+.exit-fx.in { position: absolute; z-index: 0; }
+.exit-fx.in.front { z-index: 2; }

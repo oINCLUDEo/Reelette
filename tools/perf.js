@@ -1,5 +1,5 @@
 // Замер плавности комнаты: кадры, длинные задачи, время скрипта/стилей/раскладки и самые тяжёлые функции.
-// Комната как у компании: 77 фильмов с постерами, 9 человек с эффектами ников и рамками, голоса, выпавший фильм.
+// Комната как у компании: 135 фильмов с постерами, 48 из них на колесе, 12 человек с эффектами ников и рамками, 9 не участвуют; голоса, выпавший фильм.
 // Сценарии: покой, наведение по кнопкам, обновления комнаты (чужие голоса), наведение + обновления, прокрут.
 // Потом подозреваемых выключают по одному и меряют «наведение + обновления» и прокрут снова.
 // Запуск: сервер на 3000 (node server.js), затем node tools/perf.js [метка] [--throttle=4] [--quick] [--fx=lite]
@@ -22,16 +22,18 @@ const room = id => fetch(`${base}/api/rooms/${id}`).then(r => r.json());
 // постеры Кинопоиска: id с 300, у которых картинка точно есть (проверено), отдаются через /img сайта
 const KP = [300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376];
 const PEOPLE = [
-  { name: 'МС Дымка', n: 12, effect: 'rainbow', frame: 'holo', font: 'pixel', icon: '👑', color: 'grad:rainbow' },
-  { name: 'GLENN', n: 11, effect: 'glitch', frame: 'fire', font: 'russo', icon: '', color: '#e2e2e2' },
-  { name: 'soundcloud hero', n: 5, effect: 'shimmer', frame: 'neon', font: 'unbounded', icon: '🎧', color: '#ff5a6e', off: true },
-  { name: 'тоха', n: 10, effect: 'wave', frame: 'toxic', font: 'default', icon: '🐸', color: '#3ddc97' },
-  { name: 'nisshokuryu', n: 10, effect: 'flicker', frame: 'rainbow', font: 'pixel', icon: '🎬', color: '#c084fc' },
-  { name: 'tipoya', n: 4, effect: 'pulse', frame: 'ice', font: 'default', icon: '💀', color: '#38bdf8', off: true },
-  { name: 'Сыра Гойда', n: 7, effect: 'glow', frame: 'neon', font: 'pacifico', icon: '🍿', color: '#ffd54a' },
-  { name: 'Serhio', n: 8, effect: 'none', frame: 'accent', font: 'default', icon: '', color: '' },
-  { name: 'Marcellus', n: 5, effect: 'rainbow', frame: 'gold', font: 'unbounded', icon: '', color: 'grad:gold', off: true },
-  { name: 'Игра', n: 5, effect: 'shimmer', frame: 'holo', font: 'default', icon: '🦄', color: 'grad:neon' },
+  { name: 'МС Дымка', n: 16, effect: 'rainbow', frame: 'holo', font: 'pixel', icon: '👑', color: 'grad:rainbow' },
+  { name: 'GLENN', n: 16, effect: 'glitch', frame: 'fire', font: 'russo', icon: '', color: '#e2e2e2' },
+  { name: 'тоха', n: 16, effect: 'wave', frame: 'toxic', font: 'default', icon: '🐸', color: '#3ddc97' },
+  { name: 'soundcloud hero', n: 10, effect: 'shimmer', frame: 'neon', font: 'unbounded', icon: '🎧', color: '#ff5a6e', off: true },
+  { name: 'nisshokuryu', n: 10, effect: 'flicker', frame: 'rainbow', font: 'pixel', icon: '🎬', color: '#c084fc', off: true },
+  { name: 'tipoya', n: 10, effect: 'pulse', frame: 'ice', font: 'default', icon: '💀', color: '#38bdf8', off: true },
+  { name: 'Сыра Гойда', n: 10, effect: 'glow', frame: 'neon', font: 'pacifico', icon: '🍿', color: '#ffd54a', off: true },
+  { name: 'Serhio', n: 10, effect: 'none', frame: 'accent', font: 'default', icon: '', color: '', off: true },
+  { name: 'Marcellus', n: 10, effect: 'rainbow', frame: 'gold', font: 'unbounded', icon: '', color: 'grad:gold', off: true },
+  { name: 'Игра', n: 9, effect: 'shimmer', frame: 'holo', font: 'default', icon: '🦄', color: 'grad:neon', off: true },
+  { name: 'Веточка', n: 9, effect: 'wave', frame: 'fire', font: 'default', icon: '🌙', color: '#f472b6', off: true },
+  { name: 'dj Пельмень', n: 9, effect: 'flicker', frame: 'toxic', font: 'russo', icon: '⚡', color: 'grad:sunset', off: true },
 ];
 const GENRES = [['ужасы', 'триллер'], ['драма'], ['комедия'], ['фантастика', 'боевик'], ['криминал', 'драма']];
 
@@ -64,11 +66,9 @@ async function setup() {
 
 // подозреваемые: что выключаем, чтобы увидеть их цену
 const ABLATE = {
-  'без стекла (backdrop-filter)': '*, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }',
-  'без фона-постера (.room-bg)': '.room-bg { display: none !important; }',
   'без анимаций ников и рамок': '.nick, .nick *, [class*="frame-"], [class*="frame-"]::before, [class*="frame-"]::after { animation: none !important; }',
-  'без бесконечных анимаций вообще': '*, *::before, *::after { animation-iteration-count: 1 !important; }',
-  'без света вокруг колеса (canvas.backdrop)': '#room canvas.backdrop { display: none !important; }',
+  'без списка фильмов': '#filmsPanel { display: none !important; }',
+  'без сцены': '#wheelBox { display: none !important; }',
 };
 
 (async () => {
@@ -89,7 +89,8 @@ const ABLATE = {
   await cdp.send('Performance.enable');
   if (throttle > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
   const open = async css => {
-    await pg.goto(`${base}/r/${id}${fx ? '?fx=' + fx : ''}`); await sleep(3500); // постеры, шрифты, въезд управления
+    await pg.goto(`${base}/r/${id}${fx ? '?fx=' + fx : ''}`, { waitUntil: 'domcontentloaded' }); await sleep(3500); // постеры, шрифты, появление интерфейса
+    await pg.evaluate(() => document.querySelector('#filmsBtn').click()); // список открыт: с ним комната тяжелее всего
     if (css) await pg.addStyleTag({ content: css });
     await pg.mouse.move(960, 1060); await sleep(600);
   };
@@ -97,8 +98,9 @@ const ABLATE = {
   await pg.screenshot({ path: path.join(outDir, `perf-${label}-room.png`) });
 
   // точки для наведения: строки списка, вкладки, оценки, шапка, реакции — всё, что под курсором на вечере
-  const targets = await pg.$$eval('.films-panel button, .films-panel .film, .films-panel .group-head, #modeSeg button, .tools button, .react-bar button, #rateBox [data-score]', els =>
+  const targets = await pg.$$eval('#filmsPanel button, #filmsPanel .film, #filmsPanel .group-head, .corner button, #spinRow button, #capsule button', els =>
     els.filter(e => e.offsetParent).map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; }).filter(([x, y]) => y > 0 && y < 1080));
+  if (targets.length < 10) throw new Error('точек для наведения ' + targets.length + ': селекторы разошлись со страницей, мерить нечего');
   const hover = async ms => { const end = Date.now() + ms; let i = 0; while (Date.now() < end) { const [x, y] = targets[i++ % targets.length]; await pg.mouse.move(x, y, { steps: 6 }); await sleep(90); } };
   let upd = null, updOk = 0, updAll = 0;
   const updates = on => {
@@ -136,11 +138,12 @@ const ABLATE = {
     }
     const m1 = await metrics();
     const { frames, long } = await pg.evaluate(() => window.__pf);
-    const d = frames.slice(1).map((t, i) => t - frames[i]).sort((a, b) => a - b);
+    const raw = frames.slice(1).map((t, i) => t - frames[i]), d = [...raw].sort((a, b) => a - b);
+    const maxAt = ((frames[raw.indexOf(d[d.length - 1])] - frames[0]) / 1000 || 0).toFixed(1); // когда был самый долгий кадр: застывание на старте или рывок посреди
     const q = p => d.length ? d[Math.min(d.length - 1, Math.floor(p * d.length))] : 0;
     const sec = (m1.Timestamp - m0.Timestamp) || ms / 1000;
     const r = {
-      name, fps: Math.round(d.length / sec), p50: +q(0.5).toFixed(1), p95: +q(0.95).toFixed(1), max: +(d[d.length - 1] || 0).toFixed(0),
+      name, fps: Math.round(d.length / sec), p50: +q(0.5).toFixed(1), p95: +q(0.95).toFixed(1), max: +(d[d.length - 1] || 0).toFixed(0), maxAt: +maxAt,
       janky: d.length ? Math.round(100 * d.filter(x => x > 25).length / d.length) : 0,
       longN: long.length, longMs: Math.round(long.reduce((a, b) => a + b, 0)),
       // доля секунды, которую главный поток тратил на скрипт / стили / раскладку
@@ -148,7 +151,7 @@ const ABLATE = {
       layout: Math.round(1000 * (m1.LayoutDuration - m0.LayoutDuration) / sec), task: Math.round(1000 * (m1.TaskDuration - m0.TaskDuration) / sec),
       styleN: Math.round((m1.RecalcStyleCount - m0.RecalcStyleCount) / sec), layoutN: Math.round((m1.LayoutCount - m0.LayoutCount) / sec), top,
     };
-    console.log(`${name.padEnd(44)} ${String(r.fps).padStart(3)} fps  кадр p50 ${String(r.p50).padStart(5)} p95 ${String(r.p95).padStart(5)} max ${String(r.max).padStart(4)} мс  рывков ${String(r.janky).padStart(2)}%  длинных ${r.longN}/${r.longMs}мс  поток мс/с: скрипт ${r.script} стили ${r.style} раскладка ${r.layout} всего ${r.task}`);
+    console.log(`${name.padEnd(44)} ${String(r.fps).padStart(3)} fps  кадр p50 ${String(r.p50).padStart(5)} p95 ${String(r.p95).padStart(5)} max ${String(r.max).padStart(4)} мс на ${maxAt} с  рывков ${String(r.janky).padStart(2)}%  длинных ${r.longN}/${r.longMs}мс  поток мс/с: скрипт ${r.script} стили ${r.style} раскладка ${r.layout} всего ${r.task}`);
     return r;
   }
   const idle = ms => sleep(ms);

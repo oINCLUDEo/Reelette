@@ -1,0 +1,107 @@
+/* Итоги месяца (modes/recap.js, каркас — #recapModal в room.html). Тёмный зал, внизу полка постеров, свет падает на тех, о ком речь.
+   Двигаются только transform и opacity; постер большой истории и постер на полке — один предмет (Motion.share). */
+#recapModal { --shelf: clamp(56px, 11vh, 120px); display: block; padding: 0; overflow: hidden; background: var(--deep); transition-duration: .5s; user-select: none; -webkit-user-select: none; }
+#recapModal:focus { outline: 0; }
+#rcBars { position: absolute; z-index: 3; left: 24px; right: 80px; top: 34px; display: flex; gap: 4px; pointer-events: none; }
+#rcBars i { flex: 1; height: 3px; border-radius: 2px; background: var(--s3); overflow: hidden; }
+#rcBars b { display: block; height: 100%; background: var(--tx); transform: scaleX(0); transform-origin: 0 50%; }
+#rcBars .done b { transform: none; }
+#rcBars .on b { animation: rcBar 6.5s linear forwards; }
+#recapModal.hold #rcBars .on b { animation-play-state: paused; }
+@keyframes rcBar { to { transform: none; } }
+#recapModal .dlg-x { z-index: 4; }
+.rc-nav { position: absolute; z-index: 2; inset: 0 auto 0 0; width: 34%; touch-action: none; }
+#rcNext { inset: 0 0 0 auto; width: 66%; }
+.rc-nav:focus-visible { outline-offset: -8px; border-radius: var(--r); }
+
+/* ---------- история ---------- */
+#rcStage { position: absolute; inset: 72px 0 calc(var(--shelf) + 64px); }
+#rcStage section { position: absolute; inset: 0; padding: 0 clamp(16px, 6vw, 96px); display: flex; align-items: center; justify-content: center; gap: clamp(40px, 7vw, 112px); }
+#rcStage .leaving { opacity: 0; transition: opacity .16s; }
+.rc-text { min-width: 0; max-width: 680px; }
+.solo { text-align: center; }
+.solo .rc-text { max-width: 1000px; }
+.rc-text > * { animation: rcIn .5s calc(var(--k, 0) * 70ms + 80ms) cubic-bezier(.23, 1, .32, 1) backwards; }
+.rc-text > :nth-child(2) { --k: 1; } .rc-text > :nth-child(3) { --k: 2; }
+@keyframes rcIn { from { opacity: 0; transform: translateY(16px); } }
+#rcStage h2 { font-size: var(--t44); line-height: 1.1; }
+.rc-num, .rc-big { margin-top: 16px; }
+.rc-num b { font: 700 clamp(112px, 25vh, 288px)/.95 var(--font); letter-spacing: -.06em; font-variant-numeric: tabular-nums; margin-right: .06em; }
+/* цифры стоят вровень с заголовком: у них свой отступ слева, у единицы больше */
+.rc-num b { margin-left: -.045em; }
+.one b { margin-left: -.1em; }
+:is(.solo, .duo) .rc-num b { margin-left: 0; }
+.rc-num span { display: inline-block; font: 800 var(--t44)/1.1 var(--font-big); letter-spacing: -.035em; }
+.rc-big { font: 800 clamp(72px, 7.6vw, 168px)/1 var(--font-big); letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+.rc-sub { margin-top: 24px; font-size: clamp(20px, 1.7vw, 32px); line-height: 1.4; color: var(--tx2); text-wrap: balance; }
+.intro h2 { font-size: clamp(56px, 9.4vw, 208px) !important; line-height: 1 !important; letter-spacing: -.05em; }
+
+/* постер стоит на полу, пол светится его цветом */
+.rc-art { position: relative; flex: none; display: flex; align-items: flex-end; gap: 24px; }
+.rc-poster { position: relative; display: grid; place-items: center; height: min(56vh, 480px); aspect-ratio: 2 / 3; border-radius: 16px; background: var(--c, var(--s3)) center/cover; font: 800 72px/1 var(--font-big); }
+.two .rc-poster { height: min(44vh, 380px); }
+.rc-poster::after { content: ""; position: absolute; z-index: -1; left: -30%; right: -30%; bottom: -44px; height: 88px; background: radial-gradient(closest-side, hsl(var(--h, 38) 70% 55% / .5), transparent); animation: rcGlow .8s .25s backwards; }
+@keyframes rcGlow { from { opacity: 0; } }
+.rc-who { margin: 0; display: grid; justify-items: center; gap: 24px; animation: rcIn .5s cubic-bezier(.23, 1, .32, 1) backwards; }
+.rc-who + .rc-who, .duo .rc-art > div + div .rc-who { animation-delay: .1s; }
+.rc-ava { --fw: 6px; width: clamp(144px, 26vh, 256px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; object-fit: cover; color: #FFF; font: 700 72px/1 var(--font); }
+.rc-who figcaption { max-width: 280px; font-size: var(--t28); line-height: 1.3; font-weight: 700; }
+.rc-art:has(> .rc-who + .rc-who) { gap: 48px; }
+.rc-art:has(> :nth-child(3)) .rc-ava { width: clamp(112px, 17vh, 180px); }
+/* двое с оценками: числа под лицами, заголовок сверху */
+#rcStage .duo { flex-direction: column-reverse; gap: 40px; text-align: center; }
+.duo .rc-art { gap: 96px; }
+.duo .rc-ava { width: clamp(96px, 15vh, 160px); }
+.duo .rc-who { gap: 16px; }
+.duo .rc-num b { font-size: clamp(72px, 13vh, 144px); margin: 0; }
+.duo .rc-sub { margin-top: 8px; }
+.rc-emoji { font-size: clamp(144px, 30vh, 300px); line-height: 1; animation: rcIn .5s cubic-bezier(.23, 1, .32, 1) backwards; }
+.rc-emoji svg { display: block; width: 1em; height: 1em; }
+.rc-track { width: min(480px, 36vw); aspect-ratio: 16 / 9; object-fit: cover; border-radius: 16px; animation: rcIn .5s cubic-bezier(.23, 1, .32, 1) backwards; }
+
+/* ---------- полка ---------- */
+#rcShelf { position: absolute; z-index: 1; left: 24px; right: 24px; bottom: 32px; height: var(--shelf); display: flex; justify-content: center; gap: 8px; pointer-events: none; }
+#rcShelf span { position: relative; flex: 0 1 calc(var(--shelf) * 2 / 3); min-width: 0; }
+#rcShelf b { display: block; height: 100%; }
+#rcShelf i { display: grid; place-items: center; height: 100%; border-radius: var(--r-th); background: var(--c, var(--s3)) center/cover; font: 800 20px/1 var(--font-big); opacity: .22; transition: opacity .5s; animation: rcRise .7s calc(var(--i) * 45ms + .3s) cubic-bezier(.23, 1, .32, 1) backwards; }
+#rcShelf .lit i { opacity: 1; }
+/* кромка подноса, как в зале: под теми, о ком речь, горит лампой */
+#rcShelf span::before, #rcShelf span::after { content: ""; position: absolute; left: 0; right: 0; bottom: -12px; height: 3px; border-radius: 2px; background: var(--s2); }
+#rcShelf span::after { background: var(--lamp); opacity: 0; transition: opacity .5s; }
+#rcShelf .lit::after { opacity: 1; }
+#rcShelf.wall span::before, #rcShelf.wall span::after { display: none; }
+@keyframes rcRise { from { opacity: 0; transform: translateY(40%); } }
+/* «Вот что мы смотрели»: та же полка выходит на середину */
+#rcShelf.wall { left: max(48px, 50% - 800px); right: max(48px, 50% - 800px); bottom: 48px; height: calc(100% - 232px); flex-wrap: wrap; align-content: center; gap: 16px; }
+#rcShelf.wall span { flex: none; width: var(--pw); aspect-ratio: 2 / 3; }
+#rcStage .wall { align-items: flex-start; padding-top: 24px; }
+
+@media (max-width: 767px) {
+  #recapModal { --shelf: 64px; }
+  #rcBars { left: 16px; right: 68px; top: 32px; gap: 3px; }
+  #recapModal .dlg-x { right: 12px; top: 12px; }
+  #rcStage { inset: 72px 0 calc(var(--shelf) + 48px); }
+  #rcStage section.wall { justify-content: flex-start; align-items: center; padding-top: 8px; }
+  #rcStage section { flex-direction: column; gap: 32px; text-align: center; padding: 0 24px; }
+  #rcStage h2 { font-size: 28px; }
+  .rc-num { margin-top: 8px; }
+  .rc-num b { font-size: 112px; }
+  .rc-num span { font-size: 28px; }
+  .rc-big { font-size: 56px; }
+  .rc-sub { margin-top: 16px; font-size: 17px; line-height: 24px; }
+  .rc-poster { height: 38vh; }
+  .two .rc-poster { height: 26vh; }
+  .rc-ava { width: 144px; }
+  .rc-art:has(> .rc-who + .rc-who) { gap: 24px; }
+  .rc-art:has(> .rc-who + .rc-who) .rc-ava { width: 112px; }
+  .rc-who { gap: 16px; }
+  .rc-who figcaption { max-width: 152px; font-size: 20px; }
+  .duo .rc-art { gap: 32px; }
+  .rc-emoji { font-size: 144px; }
+  .rc-track { width: 100%; }
+  #rcShelf { left: 16px; right: 16px; bottom: 24px; gap: 4px; }
+  #rcShelf i { border-radius: 4px; }
+  #rcShelf.wall { left: 16px; right: 16px; gap: 8px; height: calc(100% - 200px); bottom: 40px; }
+  #rcShelf.wall i { border-radius: var(--r-th); }
+}
+@media (prefers-reduced-motion: reduce) { #recapModal :is(.rc-text > *, .rc-who, .rc-emoji, .rc-track, #rcShelf i) { animation-name: rcGlow; animation-delay: 0s; animation-duration: .2s; } }

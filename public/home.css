@@ -1,0 +1,153 @@
+/* Главная. Кольцо #ring стоит на месте во весь экран, страница едет поверх; камеру и свет ведёт home.js.
+   html.back — человек уже был в комнатах; html.still — без WebGL2 или с «уменьшить движение»: кольцо только на первом экране, планы — обычный текст */
+#ring { position: fixed; inset: 0; width: 100%; height: 100lvh; cursor: grab; opacity: 0; transition: opacity .5s; }
+#snow { position: fixed; inset: 0; width: 100%; height: 100lvh; pointer-events: none; } /* зима (season.js) */
+.set #ring { opacity: 1; } /* поднос появляется вместе с фильмами */
+header, main { position: relative; pointer-events: none; transition: opacity .35s; }
+:is(header, main) :is(a, button, form) { pointer-events: auto; }
+main { overflow-x: clip; }
+/* уходим в комнату: интерфейс гаснет, остаётся лампа */
+.leave :is(header, main, #chip) { opacity: 0; }
+.leave :is(a, button) { pointer-events: none; }
+
+header { position: absolute; z-index: 1; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 24px var(--m); }
+.logo { display: flex; align-items: center; gap: 6px; min-height: var(--tap); font: 800 20px/24px var(--font-big); letter-spacing: -.035em; }
+.logo svg { width: 24px; height: 24px; }
+#homeAcct { display: flex; align-items: center; gap: 12px; font-weight: 600; }
+#homeAcct .bt, .rooms > .bt { background: none; color: var(--tx2); }
+
+/* ---------- первый экран: текст над кольцом; последний: под ним, на месте «Крутить» в комнате ---------- */
+#hero, #end { min-height: 100svh; padding: clamp(88px, 13svh, 200px) var(--m) 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
+#end { justify-content: flex-end; padding-bottom: 56px; }
+h1 { font-size: var(--t72); line-height: 1.04; letter-spacing: -.045em; }
+h2, h1.long { font-size: var(--t44); line-height: 1.1; letter-spacing: -.045em; }
+.lead { margin-top: 16px; font-size: clamp(20px, 1.1vw, 28px); line-height: 1.4; letter-spacing: -.01em; color: var(--tx2); text-wrap: balance; }
+h2 + .lead { margin-top: 12px; }
+.slot { width: min(560px, 100%); margin-top: 32px; }
+.slot:empty { height: 56px; }
+.row { display: flex; gap: 8px; }
+#roomName { flex: 1; min-width: 0; height: 56px; padding: 0 24px; border: 0; border-radius: 28px; background: var(--s2); font-size: 17px; transition: background-color .12s; }
+#roomName:focus { outline: 0; background: var(--s3); }
+:is(.row, .enter) .bt { min-height: 56px; padding: 0 32px; border-radius: 28px; font: 800 20px/24px var(--font-big); letter-spacing: -.03em; }
+.sent .bt { opacity: .6; }
+.err { color: var(--bad); font-weight: 600; }
+.err:not(:empty) { padding-top: 12px; animation: fxIn .2s; }
+
+/* ---------- вернулся: последняя комната крупно, остальные в ряд ---------- */
+#recent { width: 100%; display: none; justify-items: center; }
+.back #recent { display: grid; }
+.back .guest, .back:not(.making) #hero .slot, .making .rooms { display: none; }
+#recent h1 { max-width: min(1120px, 100%); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; padding-bottom: .1em; margin-bottom: -.1em; }
+.meta { display: flex; align-items: center; gap: 12px; height: 32px; margin-top: 16px; font-size: 17px; color: var(--tx2); }
+.when { display: inline-block; }
+.when::first-letter { text-transform: uppercase; }
+.ava { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; object-fit: cover; background: var(--s3); color: #FFF; font: 700 13px/1 var(--font); }
+.faces { display: flex; animation: fxIn .2s; }
+.faces .ava { box-shadow: 0 0 0 2px var(--hall); }
+.faces .ava + .ava { margin-left: -8px; }
+.enter { position: relative; margin-top: 24px; }
+.x { width: var(--tap); height: var(--tap); display: grid; place-items: center; flex: none; border-radius: 50%; color: var(--tx3); }
+.x svg { width: 16px; height: 16px; }
+.enter .x { position: absolute; left: calc(100% + 8px); top: 8px; }
+.rooms { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 24px; }
+.room { position: relative; display: flex; align-items: center; min-width: 0; border-radius: 22px; background: var(--s2); transition: background-color .12s; }
+.room a { display: flex; align-items: center; gap: 8px; min-height: 44px; min-width: 0; padding-left: 16px; font-weight: 600; white-space: nowrap; }
+.room b { max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; }
+.room span { font-size: 13px; color: var(--tx2); font-weight: 500; transition: opacity .12s; }
+.rooms > .bt { min-height: 44px; border-radius: 22px; }
+@media (hover: hover) {
+  .room:hover { background: var(--s3); }
+  .room a { padding-right: 16px; }
+  .x { opacity: 0; transition: opacity .12s; }
+  .room .x { position: absolute; right: 2px; } /* встаёт на место даты */
+  :is(.room, .enter):is(:hover, :focus-within) .x { opacity: 1; }
+  .room:is(:hover, :focus-within) span { opacity: 0; }
+  .x:hover { color: var(--tx); }
+  :is(#homeAcct, .rooms) > .bt:hover { background: var(--s1); color: var(--tx); }
+}
+
+/* ---------- планы: подпись стоит, пока сцена над ней работает ---------- */
+#act { height: 440vh; }
+.pin { position: sticky; top: 0; height: 100svh; }
+.cap { position: absolute; inset: auto var(--m) 56px; text-align: center; opacity: 0; transition: opacity .15s; }
+.cap.on { opacity: 1; transition: opacity .3s .15s; }
+.cap .lead { max-width: 32em; margin-inline: auto; }
+#capSpin .lead { color: var(--tx); } /* на пол в это время ложится цвет постеров */
+.who { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; font-weight: 600; }
+#oneBy { margin-top: 8px; font-size: 17px; }
+/* кто принёс фильм: держится за только что вставший постер */
+#chip { position: fixed; z-index: 1; left: 0; top: 0; padding: 0 16px 0 4px; border-radius: 20px; background: var(--s3); white-space: nowrap; pointer-events: none; }
+
+/* ---------- музыка и игры ---------- */
+#more { min-height: 80svh; display: grid; grid-template-columns: repeat(2, minmax(0, clamp(480px, 28vw, 720px))); place-content: center; gap: clamp(56px, 6.6vw, 160px); padding: 96px var(--m); }
+.cover { display: block; border-radius: 16px; background: var(--s2) center/cover; }
+.player { display: flex; gap: 24px; margin-top: 32px; }
+.player .cover { flex: none; width: 45%; aspect-ratio: 1; background-position: 50% 42%; }
+.player > div { flex: 1; min-width: 0; align-self: center; }
+.player b { display: block; margin-bottom: 4px; font: 800 var(--t28)/1.15 var(--font-big); letter-spacing: -.035em; }
+.time { display: block; height: 4px; margin: 24px 0; border-radius: 2px; background: linear-gradient(90deg, var(--tx) 38%, var(--s3) 0); }
+.player p { display: flex; align-items: center; gap: 16px; }
+.player .bt { width: 56px; height: 56px; padding: 0; border-radius: 50%; }
+.player:not(.off) .pl, .off .ps { display: none; }
+.games { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 32px; }
+.games .cover { aspect-ratio: 2 / 3; }
+.games b { display: block; margin-top: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.want { display: flex; align-items: center; gap: 8px; min-height: var(--tap); font-weight: 600; color: var(--tx2); font-variant-numeric: tabular-nums; }
+.want[aria-pressed="true"] { color: var(--lamp); }
+.want[aria-pressed="true"] svg { fill: currentColor; }
+
+/* ---------- телефон: постер сверху, слова и поле внизу, под большим пальцем ---------- */
+@media (max-width: 767px) {
+  header { padding: 12px var(--m); }
+  #homeAcct .bt { padding: 0 8px; }
+}
+@media (max-width: 767px), (max-height: 479px) and (orientation: landscape) {
+  #hero, #end { justify-content: flex-end; align-items: stretch; text-align: left; padding: 0 var(--m) calc(16px + env(safe-area-inset-bottom)); }
+  h1 { font-size: min(var(--t44), 11.7vw); line-height: 1.02; }
+  h2, h1.long { font-size: 36px; }
+  .lead { margin-top: 12px; font-size: 17px; }
+  .slot { width: 100%; margin-top: 24px; }
+  .slot:empty { height: 120px; }
+  .row { flex-direction: column; }
+  #roomName { flex: none; }
+  #recent { justify-items: start; }
+  .meta { margin-top: 12px; font-size: 15px; }
+  .enter { width: 100%; display: flex; }
+  .enter .bt { flex: 1; }
+  .enter .x { position: static; margin: 6px -8px 0 4px; }
+  .rooms { justify-content: flex-start; margin-top: 12px; }
+  .cap { text-align: left; bottom: calc(40px + env(safe-area-inset-bottom)); }
+  .cap .lead { margin-inline: 0; }
+  .cap .who { justify-content: flex-start; }
+  #more { grid-template-columns: minmax(0, 1fr); padding-bottom: 64px; }
+  .player, .games { gap: 16px; margin-top: 24px; }
+  .player .cover { width: 128px; }
+  .player .bt { width: 44px; height: 44px; }
+  .time { margin: 16px 0; }
+}
+@media (max-height: 760px) and (min-width: 768px) {
+  :root { --t72: 56px; }
+  .slot { margin-top: 20px; }
+  .cap { bottom: 32px; }
+}
+/* телефон боком: слова слева, кольцо справа (home.js beside) */
+@media (max-height: 479px) and (orientation: landscape) {
+  #hero, #end, .cap { justify-content: center; align-content: center; padding: 68px 58vw 16px var(--m); }
+  h1 { font-size: 36px; }
+  h2, h1.long { font-size: 28px; }
+  .slot, .enter { margin-top: 16px; }
+  .meta { font-size: 13px; }
+  .cap { display: grid; justify-content: start; inset: 0; }
+  #more { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+}
+
+/* ---------- html.still: планы идут друг за другом, постеры — обычные картинки ---------- */
+.pics { display: none; }
+.still #ring { position: absolute; bottom: auto; height: 100svh; cursor: default; }
+.still :is(#act, .pin, #end) { height: auto; min-height: 0; }
+.still .pin { position: static; display: grid; gap: 96px; padding: 96px var(--m); }
+.still .cap { position: static; opacity: 1; }
+.still .pics { display: flex; justify-content: center; gap: 16px; margin: 32px 0; }
+.pics img { width: min(160px, 17vw); aspect-ratio: 2 / 3; object-fit: cover; border-radius: 5%; }
+#picsOne img { width: 240px; }
+@media (max-width: 767px), (max-height: 479px) and (orientation: landscape) { .still .pics { justify-content: flex-start; gap: 8px; } }

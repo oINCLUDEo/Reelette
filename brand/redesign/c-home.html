@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Reelette — барабан выбирает фильм на вечер</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Wix+Madefor+Display:wght@700;800&display=swap" rel="stylesheet">
+<style>
+/* Система «Барабан»
+   Идея: тёмный зал, один тёплый свет лампы проектора. Горит то, что выбрано: дуга на шкале, главная кнопка, сердечко, дорожка.
+   Цвет дают постеры; интерфейс — нейтрали и один акцент.
+   Контраст на --s1: t1 15:1, t2 7.7:1, t3 5.2:1; тёмный текст на лампе 13:1.
+   Шрифт: Wix Madefor Display 800 — названия, Manrope — всё остальное. Ступени 13 15 17 22 34 56+.
+   Сетка 8. Радиусы концентрические: внутренний = внешний − отступ (28 − 12 = 16; 24 − 8 = 16).
+   Пружины: --ui меню и строки, --move то, что переезжает, --scene камера и сцена. Нажатие — .96. */
+:root{
+  --bg:#0b0b0d; --s1:#1a1a1e; --s2:#26262b; --s3:#333339;
+  --t1:#f5f3ef; --t2:#adacb1; --t3:#8d8c93;
+  --lamp:#ffcf94; --on-lamp:#1b1206;
+  --f1:13px; --f2:15px; --f3:17px; --f4:22px; --f5:34px; --f6:clamp(34px,3.9vw,72px);
+  --r:28px; --pad:12px; --r-in:calc(var(--r) - var(--pad));
+  --display:"Wix Madefor Display","Manrope",system-ui,sans-serif; --text:"Manrope",system-ui,sans-serif;
+  --ui:linear(0,.05,.159,.288,.415,.53,.628,.71,.776,.828,.87,.901,.926,.945,.959,.969,.977,.983,.988,.991,.993,.995,.996,.997,1); --ui-t:475ms;
+  --move:linear(0,.047,.155,.289,.425,.551,.661,.752,.824,.88,.922,.952,.973,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.004,1.003,1.003,1); --move-t:580ms;
+  --scene:linear(0,.05,.158,.286,.413,.527,.626,.707,.774,.826,.868,.9,.925,.943,.958,.969,.977,.983,.987,.991,.993,.995,.996,.997,1); --scene-t:810ms;
+}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color:var(--t1);font:500 var(--f2)/1.4 var(--text);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;color-scheme:dark}
+button,input{font:inherit;color:inherit;border:0;background:none;padding:0}
+button{cursor:pointer;touch-action:manipulation}
+a{color:inherit;text-decoration:none}
+ul{list-style:none;padding:0}
+img{display:block}
+svg{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+svg.f{fill:currentColor;stroke:none}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--lamp);outline-offset:3px}
+input:focus-visible{outline:0}
+.press{transition:transform 160ms ease-out,background-color 160ms,color 160ms,opacity 200ms}
+.press:active{transform:scale(.96);transition-duration:60ms}
+.go{height:64px;padding:0 40px;border-radius:32px;background:var(--lamp);color:var(--on-lamp);font:700 20px/1 var(--display);letter-spacing:-.02em;white-space:nowrap}
+.go:hover{background:#ffdbad}
+.ava{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;background:var(--c);color:#101012;font:800 var(--f1)/1 var(--text)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:1ms!important;transition-delay:0ms!important}}
+
+:root{--f6:clamp(34px,4.7vw,92px);--side:max(24px,6.6vw)}
+body{overflow-x:hidden}
+#drum{position:fixed;inset:0;width:100vw;height:100lvh;touch-action:pan-y;cursor:grab}
+#drum.held{cursor:grabbing}
+header,main{position:relative;pointer-events:none}
+/* под текстом раздела свет гаснет слева */
+#scrim{position:fixed;inset:0;pointer-events:none;opacity:0;background:linear-gradient(90deg,var(--bg) 12%,rgb(11 11 13/.86) 34%,transparent 62%)}
+a,button,input,form{pointer-events:auto}
+header{position:fixed;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;padding:20px var(--side) 0;z-index:3}
+.logo{font:800 24px/48px var(--display);letter-spacing:-.045em}
+.in{height:48px;padding:0 20px;border-radius:24px;background:var(--s1);font-weight:700;display:flex;align-items:center;gap:10px}
+.in:hover{background:var(--s2)}.in svg{width:20px;height:20px}
+section{min-height:100vh;padding:0 var(--side);display:flex;flex-direction:column;justify-content:center;position:relative}
+h1,h2{font:800 var(--f6)/1.04 var(--display);letter-spacing:-.045em}
+h1 span,h2 span{display:block;color:var(--t2)}
+h2{font-size:clamp(32px,3.4vw,64px);white-space:nowrap}
+p{font-size:var(--f3);color:var(--t2);line-height:1.5}
+
+.hero{align-items:center;text-align:center;justify-content:flex-start;padding-top:clamp(96px,12vh,170px)}
+.hero h1 b{font-weight:inherit;display:block}
+.make{display:flex;align-items:center;margin-top:28px;height:72px;width:min(560px,100%);padding:8px;border-radius:36px;background:var(--s1);transition:background-color 200ms}
+.make:focus-within{background:var(--s2)}
+.make input{flex:1;min-width:0;height:56px;padding:0 24px;font-size:var(--f3)}
+.make input::placeholder{color:var(--t2);opacity:1}
+.make .go{height:56px;border-radius:28px;padding:0 28px;font-size:18px}
+.backto{height:48px;padding:0 20px;border-radius:24px;font-weight:700;color:var(--t2);display:flex;align-items:center;gap:8px}
+header{gap:8px}header .backto{margin:0 0 0 auto;background:var(--s1)}header .backto:hover{background:var(--s2)}.hero .backto{display:none}
+.backto:hover{color:var(--t1)}.backto svg{width:16px;height:16px;transition:transform var(--ui-t) var(--ui)}.backto:hover svg{transform:translateX(4px)}
+
+.step{min-height:130vh}
+.step>div{max-width:min(520px,40vw)}
+.crew{display:flex;gap:12px;margin-top:40px}
+.crew .ava{width:48px;height:48px;font-size:var(--f3);opacity:.32;transform:scale(.84);transition:transform var(--ui-t) var(--ui),opacity 240ms}
+.crew .on{opacity:1;transform:none}
+.crew-n{margin-top:16px;height:26px;color:var(--t1);font-weight:700}
+.odds{font:800 clamp(72px,10vw,176px)/1 var(--display);letter-spacing:-.06em;color:var(--lamp);margin:24px 0 16px -.04em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hearts{display:flex;gap:8px;height:40px}
+.hearts .ava{width:40px;height:40px;opacity:0;transform:translateY(12px) scale(.6);transition:transform var(--ui-t) var(--ui),opacity 200ms}
+.hearts .on{opacity:1;transform:none}
+.try{display:flex;align-items:center;gap:20px;margin-top:40px}
+.try .go{height:56px;border-radius:28px;padding:0 32px;font-size:18px;transition:background-color 300ms,color 300ms,opacity 200ms,transform 160ms}
+.try .go:disabled{background:var(--s1);color:var(--t2);cursor:default}
+#res{color:var(--t1);font-weight:700;transition:opacity 200ms}
+
+.rooms{align-items:center;justify-content:flex-start;padding-top:16vh}
+.rooms>div{width:min(560px,100%)}
+.rooms h2{text-align:center;margin-bottom:32px}
+.rooms li{position:relative;display:flex;border-radius:var(--r-in);transition:background-color 160ms}
+.rooms ul{background:var(--s1);border-radius:var(--r);padding:var(--pad)}
+.rooms li:hover{background:var(--s2)}
+.rooms li a{flex:1;display:flex;align-items:baseline;gap:12px;padding:20px;font:700 20px/24px var(--display);letter-spacing:-.02em}
+.rooms li span{font:500 var(--f2)/24px var(--text);letter-spacing:0;color:var(--t2);margin-left:auto;padding-right:40px}
+.rooms li button{position:absolute;right:12px;top:12px;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--t3);opacity:0}
+.rooms li:hover button,.rooms li button:focus-visible{opacity:1}.rooms li button:hover{background:var(--s3);color:var(--t1)}
+.rooms li svg{width:16px;height:16px}
+.new{margin:24px auto 0;display:block}
+
+.leaving header,.leaving main{opacity:0;transition:opacity 260ms}
+@media (max-width:767px){
+  :root{--side:20px}
+  .hero{padding-top:92px}h1,h2{white-space:normal;text-wrap:balance}header .backto{display:none}.hero .backto{display:flex;margin-top:8px}.in{padding:0 16px}.in span{display:none}.in::after{content:"Войти"}
+  #scrim{background:linear-gradient(0deg,var(--bg) 14%,rgb(11 11 13/.86) 38%,transparent 60%)}
+  .make{height:auto;flex-direction:column;border-radius:28px;margin-top:24px}.make input{width:100%;text-align:center;flex:none}.make .go{width:100%;border-radius:20px}
+  .step{justify-content:flex-end;padding-bottom:21vh}.step>div{max-width:none}
+  .crew{margin-top:24px}.try{margin-top:24px}.odds{margin:16px 0}
+  .rooms li button{opacity:1}.rooms li a{padding:20px 12px;white-space:nowrap}.rooms li span{font-size:var(--f1)}
+}
+</style>
+</head>
+<body>
+<canvas id="drum" aria-hidden="true"></canvas>
+<div id="scrim"></div>
+<header><a class="logo" href="#">Reelette</a><button class="backto press" data-back hidden></button><button class="in press"><svg class="f" viewBox="0 0 24 24"><path d="M19.300 5.300A17 17 0 0 0 15.100 4l-.5 1a15.500 15.500 0 0 0-5.200 0l-.5-1a17 17 0 0 0-4.200 1.300C2 9.300 1.300 13.200 1.600 17a17 17 0 0 0 5.200 2.600l1.100-1.800a11 11 0 0 1-1.700-.8l.4-.3a12 12 0 0 0 10.800 0l.4.3a11 11 0 0 1-1.700.8l1.100 1.800a17 17 0 0 0 5.200-2.600c.4-4.400-.7-8.200-3.100-11.700ZM8.500 14.700c-1 0-1.900-1-1.900-2.100s.8-2.100 1.900-2.100 1.900 1 1.900 2.100-.8 2.100-1.900 2.100Zm7 0c-1 0-1.900-1-1.900-2.100s.8-2.100 1.900-2.100 1.900 1 1.900 2.100-.8 2.100-1.900 2.100Z"/></svg><span>Войти через Discord</span></button></header>
+<main>
+  <section class="hero" id="s0">
+    <h1><b>Каждый предлагает фильм.</b><span>Барабан выбирает один.</span></h1>
+    <form class="make" id="make"><input maxlength="60" placeholder="Название комнаты" autocomplete="off" aria-label="Название комнаты"><button class="go press">Создать комнату</button></form>
+    <button class="backto press" data-back hidden></button>
+  </section>
+  <section class="step" id="s1"><div><h2>Друзья приносят своё.<span>Названием или ссылкой.</span></h2><div class="crew" id="crew"></div><p class="crew-n" id="crewN"></p></div></section>
+  <section class="step" id="s2"><div><h2>Шанс виден на шкале.<span>Голос делает дугу шире.</span></h2><div class="odds" id="odds"></div><div class="hearts" id="hearts"></div></div></section>
+  <section class="step" id="s3"><div><h2>Крутит один.<span>Видят все и сразу.</span></h2><div class="try"><button class="go press" id="try">Крутить</button><p id="res"></p></div></div></section>
+  <section class="rooms" id="s4"><div><h2 id="roomsH">Ваши комнаты</h2><ul id="rooms"></ul><button class="go press new" id="new">Создать комнату</button></div></section>
+</main>
+<script src="demo.js"></script>
+<script>
+// Движение: одна пружина на всё. Траектория считается формулой, а не шагами: в любой момент известны место и скорость,
+// поэтому движение можно перехватить на середине. Элементы двигает браузер (WAAPI, композитор) — занятый скриптом поток их не тормозит.
+//   Motion.num(v, opt)            число на пружине: .to(цель), .at(время), .vel(время) — камера колеса, счётчики
+//   Motion.to(el, {x,y,s,o}, opt) сдвиг, масштаб, прозрачность; повторный вызов подхватывает текущее место и скорость
+//   Motion.flip(els, change, opt) change() меняет раскладку, элементы доезжают со старых мест на новые
+//   Motion.share(a, b, opt)       общий элемент: b вырастает с места a, a прячется; назад, в том числе с середины, — share(b, a)
+//   opt: { response — «период» в секундах, bounce — отскок 0…0.4, delay — мс }
+(() => {
+  const mq = matchMedia('(prefers-reduced-motion: reduce)');
+  const calm = () => mq.matches;
+  // смещение от цели через t секунд: d0 — начальное смещение, v0 — начальная скорость
+  function offset(t, d0, v0, { response = 0.38, bounce = 0 }) {
+    const w = 2 * Math.PI / response, z = 1 - bounce;
+    if (z >= 1) return (d0 + (v0 + w * d0) * t) * Math.exp(-w * t);
+    const wd = w * Math.sqrt(1 - z * z);
+    return Math.exp(-z * w * t) * (d0 * Math.cos(wd * t) + (v0 + z * w * d0) / wd * Math.sin(wd * t));
+  }
+  const life = o => (o.response ?? 0.38) * (1.5 + 2.5 * (o.bounce ?? 0)); // после этого движения уже не видно, с
+
+  class Num {
+    constructor(v, opt = {}) { this.target = v; this.opt = opt; this.d0 = this.v0 = 0; this.t0 = -1e9; }
+    sec(now) { return Math.max(0, (now - this.t0) / 1000); }
+    at(now = performance.now()) { const t = this.sec(now); return t > life(this.opt) ? this.target : this.target + offset(t, this.d0, this.v0, this.opt); }
+    vel(now = performance.now()) { const t = this.sec(now); return t > life(this.opt) ? 0 : (offset(t + 5e-4, this.d0, this.v0, this.opt) - offset(t, this.d0, this.v0, this.opt)) / 5e-4; }
+    moving(now = performance.now()) { return this.sec(now) <= life(this.opt); }
+    // новая цель: место и скорость продолжаются; from — начать с другого места
+    to(target, { from, vel, ...opt } = {}, now = performance.now()) {
+      const v = vel ?? this.vel(now), p = from ?? this.at(now);
+      Object.assign(this, { target, opt: { ...this.opt, ...opt }, d0: p - target, v0: v, t0: now });
+      if (calm()) this.t0 = -1e9;
+      return this;
+    }
+  }
+
+  const REST = { x: 0, y: 0, sx: 1, sy: 1, o: 1 };
+  const live = new WeakMap(); // элемент → { n: числа по осям, anim }
+  const css = p => ({ transform: `translate(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px) scale(${p.sx.toFixed(4)}, ${p.sy.toFixed(4)})`, opacity: Math.min(1, Math.max(0, p.o)).toFixed(3) });
+
+  function to(el, goal = {}, { from = {}, vel = {}, delay = 0, ...opt } = {}) {
+    if ('s' in goal) goal = { ...goal, sx: goal.s, sy: goal.s };
+    if ('s' in from) from = { ...from, sx: from.s, sy: from.s };
+    let L = live.get(el);
+    if (!L) live.set(el, L = { n: Object.fromEntries(Object.entries(REST).map(([k, v]) => [k, new Num(v)])) });
+    const now = performance.now(), keys = Object.keys(REST);
+    for (const k of keys) L.n[k].to(goal[k] ?? (k in from ? REST[k] : L.n[k].target), { from: from[k], vel: vel[k], ...opt }, now);
+    const end = Object.fromEntries(keys.map(k => [k, L.n[k].target])), atRest = keys.every(k => end[k] === REST[k]);
+    L.anim?.cancel();
+    if (calm()) { // те же смыслы без движения: сразу на месте, короткое проявление
+      Object.assign(el.style, atRest ? { transform: '', opacity: '' } : css(end));
+      if (from.o !== undefined || goal.o !== undefined) L.anim = el.animate([{ opacity: from.o ?? 1 }, { opacity: end.o }], { duration: 120 });
+      return L.anim?.finished.catch(() => {}) ?? Promise.resolve();
+    }
+    const T = life(L.n.x.opt), N = Math.ceil(T * 60);
+    const frames = Array.from({ length: N + 1 }, (_, i) => css(Object.fromEntries(keys.map(k => [k, i === N ? end[k] : L.n[k].at(now + i / N * T * 1000)]))));
+    Object.assign(el.style, atRest ? { transform: '', opacity: '' } : css(end)); // конечное состояние — в стиле, анимация только поверх
+    if (delay) for (const k of keys) L.n[k].t0 += delay;
+    const a = L.anim = el.animate(frames, { duration: T * 1000, delay, fill: 'backwards' });
+    return a.finished.then(() => { if (L.anim === a) L.anim = null; }, () => {}); // перехвачено — не ошибка
+  }
+
+  // сдвиг и масштаб, которые ставят элемент с местом b на место a (точка отсчёта — середина)
+  const delta = (a, b) => ({ x: a.left + a.width / 2 - b.left - b.width / 2, y: a.top + a.height / 2 - b.top - b.height / 2, sx: a.width / b.width, sy: a.height / b.height });
+  // место в раскладке без нашей анимации и сдвига
+  function layoutRect(el) {
+    live.get(el)?.anim?.cancel();
+    const t = el.style.transform; el.style.transform = 'none';
+    const r = el.getBoundingClientRect(); el.style.transform = t;
+    return r;
+  }
+  function flip(els, change, { stagger = 0, ...opt } = {}) {
+    els = [...els];
+    const first = els.map(el => el.getBoundingClientRect()); // видимое место, даже посреди движения
+    change();
+    const last = els.map(layoutRect); // сначала все замеры, потом все анимации
+    return Promise.all(els.map((el, i) => {
+      if (!el.isConnected || !last[i].width || !first[i].width) return null;
+      const d = delta(first[i], last[i]);
+      const same = Math.abs(d.x) < 0.5 && Math.abs(d.y) < 0.5 && Math.abs(d.sx - 1) < 0.005 && Math.abs(d.sy - 1) < 0.005;
+      return same && !live.get(el)?.n.x.moving() ? null : to(el, { x: 0, y: 0, sx: 1, sy: 1 }, { from: d, delay: i * stagger, ...opt });
+    }));
+  }
+  function share(a, b, opt = {}) {
+    const n = live.get(a)?.n, vel = {};
+    const ra = a.getBoundingClientRect(), rb = layoutRect(b);
+    // прервали на середине: общий элемент разворачивается с той же скоростью (масштаб — в долях нового размера)
+    if (n?.x.moving()) { const w = ra.width / n.sx.at() / rb.width, h = ra.height / n.sy.at() / rb.height; Object.assign(vel, { x: n.x.vel(), y: n.y.vel(), sx: n.sx.vel() * w, sy: n.sy.vel() * h }); }
+    a.style.visibility = 'hidden'; b.style.visibility = '';
+    // источника не видно (прокручен, удалён): вместо полёта — проявление на месте
+    const seen = ra.width && ra.bottom > 0 && ra.top < innerHeight;
+    return to(b, { x: 0, y: 0, sx: 1, sy: 1, o: 1 }, { from: seen ? delta(ra, rb) : { o: 0, s: 0.96 }, vel, ...opt });
+  }
+  window.Motion = { num: (v, opt) => new Num(v, opt), to, flip, share, calm };
+})();
+
+</script>
+<script>
+// ===== Барабан. WebGL2 без библиотек: лоток, как у диапроектора, карточки стоят в нём ребром,
+// у окна (впереди) карточка разворачивается лицом. Положение — одно число p: доля оборота 0…1 по сумме шансов,
+// то же, что присылает сервер. Дуга карточки на шкале равна её шансу. Кадры рисуются, только пока что-то движется.
+const Drum = (() => {
+  const TAU = Math.PI * 2, R = 2.1, FLOOR = -0.225, TW = 360, TH = 540, LAYERS = 64, LEVELS = 10; // shortcut: 64 постера в памяти, больше — вытеснять по давности
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), mix = (a, b, t) => a + (b - a) * t;
+  const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+  const mod = (x, n) => ((x % n) + n) % n;
+
+  const COMMON = `#version 300 es
+precision highp float; precision highp sampler2DArray;
+uniform vec4 uPool; uniform vec3 uTint, uEye; uniform vec2 uRes; uniform float uLamp, uMir, uFocus;
+const float R=${R.toFixed(3)}, FL=${FLOOR.toFixed(3)}; const vec3 LAMP=vec3(1.,.63,.31);
+float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+// студия: свет на заднике, лужа света на полу, темнота по краям
+vec3 backdrop(vec2 px){
+  vec2 q=(px-uPool.xy)/uPool.z;
+  float wall=exp(-(q.x*q.x*.95+(q.y-.22-uFocus*.12)*(q.y-.22-uFocus*.12)*2.4)*(1.+uFocus*2.1));
+  float pool=exp(-(q.x*q.x*1.7+(q.y+.60)*(q.y+.60)*10.))*(1.-uFocus*.9);
+  vec3 c=vec3(.0013,.0013,.0015);
+  c+=(vec3(.0028,.0029,.0033)+uTint*.0135)*wall*uPool.w;
+  c+=(vec3(.0040,.0039,.0038)+uTint*.016)*pool*uPool.w;
+  return c;
+}
+float spot(vec3 P){ vec3 d=(P-vec3(0.,.8,R))*vec3(.40,.22,.36); return mix(.055,1.,exp(-dot(d,d)*1.9)); }
+vec4 finish(vec3 c){ // тёмное в глубине, без ступеней на градиентах
+  c=max(c,0.); c=c/(1.+max(c-.8,0.)*.6);
+  return vec4(pow(c,vec3(1./2.2))+(hash(gl_FragCoord.xy)-.5)/255.,1.);
+}
+`;
+  const VS_CARD = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aUV;
+layout(location=3) in mat4 iM; layout(location=7) in vec4 iA; // слой, свет, размытие, туман
+uniform mat4 uVP; uniform float uMir;
+invariant gl_Position;
+out vec3 P,N,NL; out vec2 UV; flat out vec4 A; out float Y;
+void main(){ vec4 w=iM*vec4(aP,1.); Y=aP.y; vec3 n=mat3(iM)*aN; if(uMir>.5){w.y=2.*${FLOOR.toFixed(3)}-w.y;n.y=-n.y;}
+  P=w.xyz;N=n;NL=aN;UV=aUV;A=iA;gl_Position=uVP*w; }`;
+  const FS_CARD = COMMON + `
+in vec3 P,N,NL; in vec2 UV; flat in vec4 A; in float Y; out vec4 o; uniform sampler2DArray uTex;
+void main(){
+  vec3 n=normalize(N), v=normalize(uEye-P); vec3 bg=backdrop(gl_FragCoord.xy);
+  vec3 Q=P; if(uMir>.5) Q.y=2.*FL-P.y;
+  bool front=NL.z>.9, back=NL.z<-.9;
+  vec3 alb = front ? texture(uTex,vec3(UV,A.x),A.z+uMir*3.2).rgb : back ? vec3(.030,.031,.034) : vec3(.15,.148,.142);
+  vec3 l=normalize(vec3(0.,3.4,8.5)-Q);
+  float dif=clamp(dot(n,l)*1.12+.02,0.,1.); dif=mix(dif,1.,.10);
+  float ao=mix(.42,1.,smoothstep(R-1.05,R+.02,length(Q.xz)))*mix(.72,1.,smoothstep(0.,.28,Y));
+  vec3 c=alb*dif*spot(Q)*ao*uLamp*mix(vec3(1.),LAMP*1.3,.07);
+  // контровой свет сзади сверху: торцы и кромки
+  vec3 r1=normalize(vec3(-2.6,3.2,-5.)-Q), r2=normalize(vec3(3.4,2.2,-4.)-Q);
+  float rim=max(dot(n,r1),0.)+.7*max(dot(n,r2),0.);
+  if(!front) c+=vec3(.52,.55,.62)*rim*(back?.02:.42)*(1.-uMir);
+  if(uMir>.5&&!front) c=vec3(.004);
+  // отражение софтбоксов: полоса света пробегает по глянцу, когда карточка разворачивается
+  vec3 rf=reflect(-v,n); float fr=.035+.55*pow(1.-max(dot(n,v),0.),4.);
+  float box=smoothstep(.42,.60,abs(rf.x))*smoothstep(.96,.80,abs(rf.x))*smoothstep(-.9,.1,rf.z);
+  if(front) c+=vec3(1.,.97,.92)*box*fr*.38*spot(Q)*uLamp;
+  c*=A.y;
+  c=mix(c,bg,A.w);
+  if(uMir>.5){ float h=clamp((FL-P.y)/.44,0.,1.); c=mix(c*.22,vec3(0.),smoothstep(0.,1.,h))*(1.-h)+bg*mix(.75,1.,h); }
+  o=finish(c);
+}`;
+  const VS_TRAY = `#version 300 es
+precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in float aR;
+uniform mat4 uVP; uniform float uMir; invariant gl_Position; out vec3 P,N; flat out float G;
+void main(){ vec3 p=aP,n=aN; if(uMir>.5){p.y=2.*${FLOOR.toFixed(3)}-p.y;n.y=-n.y;} P=p;N=n;G=aR;gl_Position=uVP*vec4(p,1.); }`;
+  const FS_TRAY = COMMON + `
+in vec3 P,N; flat in float G; out vec4 o;
+uniform highp sampler2D uEdge; uniform int uN; uniform float uP,uHot,uFlick,uScale;
+void main(){
+  vec3 n=normalize(N); vec3 bg=backdrop(gl_FragCoord.xy); vec3 Q=P; if(uMir>.5) Q.y=2.*FL-P.y;
+  vec3 v=normalize(uEye-P); float r=length(P.xz), ang=atan(P.x,P.z);
+  vec3 T=vec3(cos(ang),0.,-sin(ang));
+  float gw=max(fwidth(r),fwidth(Q.y)), gr=mix(.5,hash(vec2(floor(r*150.),floor(Q.y*150.))),clamp(1.4-gw*220.,0.,1.));
+  vec3 c=vec3(.0105,.0107,.0115)*(.8+.4*gr);
+  // точёный металл: блик тянется поперёк проточек
+  vec3 L1=normalize(vec3(-3.2,4.2,3.4)-Q), L2=normalize(vec3(3.8,3.4,2.2)-Q), L3=normalize(vec3(0.,3.,-6.)-Q);
+  #define ANI(L,e) pow(sqrt(max(1.-pow(dot(T,normalize(L+v)),2.),0.)),e)*max(dot(n,L),0.)
+  float s=ANI(L1,150.)*.26+ANI(L2,200.)*.17+ANI(L3,40.)*.16;
+  c+=vec3(1.,.96,.90)*s*(.75+.5*gr);
+  c+=vec3(.017)*max(dot(n,normalize(vec3(0.,3.4,8.)-Q)),0.);
+  c*=mix(.35,1.,spot(Q))*mix(1.,.34,uFocus);
+  if(G<.5){ c*=.30*smoothstep(R-1.3,R+.1,r)+.12; } // под карточками
+  if(G>2.5&&G<3.5){ // шкала: длина деления равна шансу фильма
+    float q=fract(uP+ang/6.2831853); int a=0,b=uN; for(int k=0;k<8;k++){ if(b-a<=1) break; int m=(a+b)/2; if(texelFetch(uEdge,ivec2(m,0),0).r<=q) a=m; else b=m; }
+    vec2 e0=texelFetch(uEdge,ivec2(a,0),0).rg; float e1=texelFetch(uEdge,ivec2(a+1,0),0).r;
+    float k=6.2831853*r, d=min(q-e0.x,e1-q)*k, px=fwidth(ang)*r+1e-5;
+    float t=(r-(R+.12))/.20, pt=fwidth(t)+1e-5;
+    float gap=min(.012,(e1-e0.x)*k*.2);
+    float seg=smoothstep(gap-px*.5,gap+px*.8,d)*smoothstep(.36-pt,.36+pt,t)*smoothstep(.68+pt,.68-pt,t);
+    float hot=(a==int(uHot))?1.:0.;
+    float on=max(hot*uScale,e0.y*.55);
+    vec3 idle=vec3(.060,.061,.064)*spot(Q)*(1.-uFocus*.75);
+    c=mix(c,mix(idle,LAMP*1.05,on),seg*.9*(1.-uMir));
+    float glow=hot*uScale*exp(-pow((t-.51)/.34,2.))*.10*(1.-uMir); c+=LAMP*glow;
+  }
+  if(G>5.5){ // неподвижное основание с меткой
+    float x=abs(ang)*r, y=(Q.y+.200)/.050, px=fwidth(ang)*r;
+    float tri=smoothstep(px,-px,x-.030*(1.-y))*step(0.,y)*step(y,1.);
+    c=mix(c,LAMP*(1.05+uFlick*.6),tri*uScale*(1.-uMir));
+  }
+  float fog=smoothstep(.9,-2.6,P.z)*.88; c=mix(c,bg,fog);
+  if(uMir>.5){ float h=clamp((FL-P.y)/.6,0.,1.); c=bg+c*.30*pow(1.-h,2.); }
+  o=finish(c);
+}`;
+  const VS_BG = `#version 300 es
+void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); gl_Position=vec4(p,1.,1.); }`;
+  const FS_BG = COMMON + `out vec4 o; void main(){ o=finish(backdrop(gl_FragCoord.xy)); }`;
+
+  // --- матрицы (столбцами) ---
+  const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; };
+  const norm = v => { const l = Math.hypot(...v); return v.map(x => x / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  function lookAt(e, t) { const z = norm([e[0] - t[0], e[1] - t[1], e[2] - t[2]]), x = norm(cross([0, 1, 0], z)), y = cross(z, x); return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1]); }
+
+  // --- карточка: скруглённая пластина с толщиной ---
+  function slab() {
+    const rad = 0.05, seg = 6, t = 0.011, bev = 0.006, pts = [];
+    for (const [cx, cy, a0] of [[0.5 - rad, 1.5 - rad, 0], [-0.5 + rad, 1.5 - rad, 1], [-0.5 + rad, rad, 2], [0.5 - rad, rad, 3]])
+      for (let i = 0; i <= seg; i++) { const a = (a0 + i / seg) * Math.PI / 2; pts.push([cx, cy, Math.cos(a), Math.sin(a)]); }
+    const v = [], ix = [], n = pts.length;
+    const add = (x, y, z, nx, ny, nz) => { v.push(x, y, z, nx, ny, nz, x + 0.5, 1 - y / 1.5); return v.length / 8 - 1; };
+    for (const s of [1, -1]) { // лицо и спинка
+      const c = add(0, 0.75, s * t, 0, 0, s), first = c + 1;
+      for (const [cx, cy, x, y] of pts) add(cx + x * (rad - bev), cy + y * (rad - bev), s * t, 0, 0, s);
+      for (let i = 0; i < n; i++) { const a = first + i, b = first + (i + 1) % n; ix.push(c, ...(s > 0 ? [a, b] : [b, a])); }
+    }
+    const rings = [[rad - bev, t, 0.6], [rad, t - bev, 0.25], [rad, -t + bev, -0.25], [rad - bev, -t, -0.6]].map(([q, z, nz]) => { const f = v.length / 8; for (const [cx, cy, x, y] of pts) add(cx + x * q, cy + y * q, z, x * 0.8, y * 0.8, nz); return f; });
+    for (let k = 0; k < 3; k++) for (let i = 0; i < n; i++) { const j = (i + 1) % n, a = rings[k], b = rings[k + 1]; ix.push(a + i, b + i, a + j, a + j, b + i, b + j); }
+    return { v: new Float32Array(v), ix: new Uint16Array(ix) };
+  }
+  // --- лоток: профиль вращения, номер участка уходит в шейдер ---
+  function lathe() {
+    const prof = [[R - 1.2, -0.2, R - 1.2, 0, 0], [R - 1.2, 0, R + 0.1, 0, 0], [R + 0.1, 0, R + 0.12, -0.012, 1], [R + 0.12, -0.012, R + 0.32, -0.1, 3], [R + 0.32, -0.1, R + 0.323, -0.118, 4], [R + 0.323, -0.118, R + 0.345, -0.122, 4], [R + 0.345, -0.122, R + 0.355, -0.132, 5], [R + 0.355, -0.132, R + 0.355, FLOOR, 6]];
+    const S = 220, v = [], ix = [];
+    for (const [r0, y0, r1, y1, g] of prof) {
+      const dr = r1 - r0, dy = y1 - y0, l = Math.hypot(dr, dy), nr = -dy / l, ny = dr / l, f = v.length / 7;
+      for (let i = 0; i <= S; i++) { const a = i / S * TAU + Math.PI, s = Math.sin(a), c = Math.cos(a); for (const [r, y] of [[r0, y0], [r1, y1]]) v.push(r * s, y, r * c, nr * s, ny, nr * c, g); }
+      for (let i = 0; i < S; i++) { const a = f + i * 2; ix.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+    }
+    return { v: new Float32Array(v), ix: new Uint16Array(ix) };
+  }
+
+  class Drum {
+    // on: { front(id, speed), tick(speed), load(id) }
+    constructor(cv, on = {}) {
+      this.cv = cv; this.on = on; this.cards = []; this.slots = new Map(); this.tints = new Map();
+      const N = (v, response = 0.55, bounce = 0) => Motion.num(v, { response, bounce });
+      this.x = N(0.5, 0.55, 0.12);            // место у окна в номерах карточек: 3.5 — середина четвёртой
+      this.cam = { unit: N(260, 0.8), pitch: N(0.2, 0.9), yaw: N(0, 0.9), cx: N(0, 0.7), cy: N(0, 0.7), depth: N(7.2, 0.9), px: N(0, 0.9), py: N(0, 0.9) };
+      this.lamp = N(1, 0.6); this.focus = N(0, 0.75); this.scale = N(1, 0.5); this.pool = N(1, 0.8); this.flick = N(0, 0.25); this.spread = N(0.13, 0.7); this.count = N(1, 0.6); this.gateAmp = N(1, 0.5);
+      this.tint = [N(0.05, 1.1), N(0.05, 1.1), N(0.05, 1.1)];
+      this.speed = 0; this.front = null; this.last = 0; this.slow = 0; this.q = 1;
+      this.init(); new ResizeObserver(() => { this.fit(); this.wake(); }).observe(cv); this.fit();
+      document.addEventListener('visibilitychange', () => this.wake());
+    }
+    init() {
+      const gl = this.gl = this.cv.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+      if (!gl) throw new Error('webgl2');
+      const prog = (vs, fs) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h)); gl.attachShader(p, h); } gl.linkProgram(p); const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); } return { p, u }; };
+      this.pc = prog(VS_CARD, FS_CARD); this.pt = prog(VS_TRAY, FS_TRAY); this.pb = prog(VS_BG, FS_BG);
+      const mesh = ({ v, ix }, attrs, stride) => { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW); let o = 0; attrs.forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, stride * 4, o); o += n * 4; }); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW); return { vao, n: ix.length }; };
+      this.mc = mesh(slab(), [3, 3, 2], 8);
+      this.inst = new Float32Array(20 * 160); this.ib = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.ib); gl.bufferData(gl.ARRAY_BUFFER, this.inst.byteLength, gl.DYNAMIC_DRAW);
+      for (let i = 0; i < 5; i++) { gl.enableVertexAttribArray(3 + i); gl.vertexAttribPointer(3 + i, 4, gl.FLOAT, false, 80, i * 16); gl.vertexAttribDivisor(3 + i, 1); }
+      this.mt = mesh(lathe(), [3, 3, 1], 7); this.ve = gl.createVertexArray();
+      this.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, LEVELS, gl.SRGB8_ALPHA8, TW, TH, LAYERS);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, w, gl.CLAMP_TO_EDGE);
+      const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D_ARRAY, an.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+      this.edge = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.edge); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG32F, 256, 1);
+      for (const w of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, w, gl.NEAREST);
+      gl.enable(gl.DEPTH_TEST);
+    }
+    fit() {
+      const w = this.cv.clientWidth, h = this.cv.clientHeight; if (!w || !h) return;
+      this.W = w; this.H = h; const d = Math.min(2, devicePixelRatio || 1) * this.q;
+      const bw = Math.round(w * d), bh = Math.round(h * d); if (this.cv.width !== bw || this.cv.height !== bh) { this.cv.width = bw; this.cv.height = bh; }
+      this.dpr = d; this.stale = true;
+    }
+
+    // --- постеры: уменьшенные копии считает canvas, поэтому загрузка одного не пересчитывает остальные ---
+    poster(url) {
+      let s = this.slots.get(url); if (s) return s;
+      s = { layer: this.slots.size % LAYERS, ready: Motion.num(0, { response: 0.5 }), tint: [0.05, 0.05, 0.05] }; this.slots.set(url, s);
+      const img = new Image(); if (/^http/.test(url)) img.crossOrigin = 'anonymous';
+      img.onload = () => { try { this.upload(img, s); } catch { inlinePosters().then(P => { if (P?.[url]) { img.onload = () => this.upload(img, s); img.src = P[url]; } }); } };
+      img.src = url; return s;
+    }
+    upload(img, s) {
+      const gl = this.gl, c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+      const k = Math.max(TW / img.naturalWidth, TH / img.naturalHeight), sw = TW / k, sh = TH / k, sx = (img.naturalWidth - sw) / 2, sy = (img.naturalHeight - sh) / 2;
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
+      for (let l = 0; l < LEVELS; l++) {
+        const w = c.width = Math.max(1, TW >> l), h = c.height = Math.max(1, TH >> l);
+        x.imageSmoothingQuality = 'high'; x.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+        const d = x.getImageData(0, 0, w, h);
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, 0, s.layer, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, d);
+        if (l === 4) { // цвет фильма: самый заметный тон постера, а не среднее — среднее почти всегда бурое
+          const bins = Array.from({ length: 12 }, () => [0, 0, 0, 0]); let all = 0;
+          for (let i = 0; i < d.data.length; i += 4) { const [r, g, b] = [d.data[i] / 255, d.data[i + 1] / 255, d.data[i + 2] / 255], hi = Math.max(r, g, b), c = hi - Math.min(r, g, b); all++; if (c < 0.08) continue; const hue = hi === r ? mod((g - b) / c, 6) : hi === g ? (b - r) / c + 2 : (r - g) / c + 4, B = bins[Math.floor(hue * 2) % 12], w = c * c; B[0] += r * w; B[1] += g * w; B[2] += b * w; B[3] += w; }
+          const B = bins.reduce((a, b) => b[3] > a[3] ? b : a), m = B.slice(0, 3).map(v => v / (B[3] || 1)), hi = Math.max(...m, 0.01), strength = clamp(B[3] / all * 14, 0, 1);
+          s.tint = m.map(v => mix(0.12, (v / hi) ** 2.2 * 0.8, strength));
+        }
+      }
+      s.ready.to(1); this.stale = true; if (this.front) this.tintTo(this.front); this.wake();
+    }
+    tintTo(card, k = 1) { const t = this.poster(card.poster).tint; this.tint.forEach((n, i) => n.to(t[i] * k)); }
+
+    // --- состав барабана: { id, poster, w }; доли, места и сами карточки доезжают на пружинах ---
+    set(list, { at } = {}) {
+      const was = new Map(this.cards.map(c => [c.id, c])), first = !this.cards.length, frontId = this.front?.id;
+      const next = list.map(f => { const c = was.get(f.id); was.delete(f.id); if (c && !c.gone) { c.w.to(f.w); return c; } return this.card(f, first); });
+      for (const c of was.values()) if (c.w.at() > 1e-4) { // уходящая карточка остаётся на месте, пока её дуга не сомкнётся
+        if (!c.gone) { c.gone = true; c.w.to(0, { response: 0.7 }); }
+        const i = this.cards.indexOf(c); next.splice(Math.min(i, next.length), 0, c);
+      }
+      const same = !at && next.length === this.cards.length && next.every((c, i) => c === this.cards[i]);
+      this.cards = next; if (same) { this.stale = true; return this.wake(); } // поменялись только доли: место у окна и начатое движение не трогаем
+      this.count.to(Math.max(1, list.length), first ? { from: list.length } : {});
+      if (!next.length) { this.front = null; this.stale = true; return this.wake(); }
+      const k = next.findIndex(c => c.id === (at ?? frontId)); if (k >= 0) { const f = this.x.target - Math.floor(this.x.target); this.x = Object.assign(Motion.num(k + (first ? 0.5 : f), { response: 0.55, bounce: 0.12 })); if (at) this.x.to(k + 0.5); }
+      this.stale = true; this.wake();
+    }
+    card(f, first) { const N = Motion.num, c = { id: f.id, poster: f.poster, w: N(first ? f.w : f.w * 0.02, { response: 0.7 }), lift: N(0, { response: 0.5, bounce: 0.15 }), hover: N(0, { response: 0.3 }), glow: N(0, { response: 0.4 }), on: N(1, { response: 0.6 }), fall: N(0, { response: 0.9 }) }; if (!first) c.w.to(f.w); this.poster(f.poster); return c; }
+    drop(id, from = 1.7) { const c = this.get(id); if (c) { c.hide = false; c.lift.to(0, { from, response: 0.75, bounce: 0.18 }); c.on.to(1, { from: 0, response: 0.35 }); this.wake(); } }
+    get(id) { return this.cards.find(c => c.id === id); }
+    raise(ids, h = 0.17) { for (const c of this.cards) { const on = ids.has(c.id); c.lift.to(on ? h : 0); c.glow.to(on ? 1 : 0); } this.wake(); }
+
+    // --- места: границы дуг, номер ↔ доля ---
+    layout(now) {
+      const s = this.cards.map(c => Math.max(1e-6, c.w.at(now))), t = s.reduce((a, b) => a + b, 0), e = [0]; let a = 0;
+      for (const w of s) e.push(a += w / t); e[e.length - 1] = 1; this.e = e; return e;
+    }
+    toP(x) { const n = this.cards.length, k = Math.floor(mod(x, n)), f = mod(x, n) - k; return Math.floor(x / n) + this.e[k] + f * (this.e[k + 1] - this.e[k]); }
+    toX(p) { const n = this.cards.length, turn = Math.floor(p), q = p - turn; let k = 0; while (k < n - 1 && this.e[k + 1] <= q) k++; return turn * n + k + (q - this.e[k]) / (this.e[k + 1] - this.e[k]); }
+
+    // листать к карточке кратчайшим путём
+    go(id, opt = {}) { if (this.spinning) return; const n = this.cards.length, k = this.cards.findIndex(c => c.id === id); if (k < 0) return; const x = this.x.at(), d = mod(k + 0.5 - x + n / 2, n) - n / 2; this.x.to(x + d, { response: 0.55 + Math.min(0.75, Math.abs(d) / n * 1.8), bounce: 0.08, ...opt }); this.wake(); }
+    step(d) { if (this.spinning || !this.cards.length) return; const n = this.cards.length; let k = Math.floor(this.x.target) + d; while (this.cards[mod(k, n)].gone) k += Math.sign(d); this.x.to(k + 0.5, { response: 0.5, bounce: 0.12 }); this.wake(); }
+    grab() { if (this.spinning) return; this.held = { p: this.toP(this.x.at()), v: 0 }; }
+    drag(dx) { if (!this.held) return; this.held.p -= dx / (TAU * R * this.cam.unit.at()); this.x.to(this.toX(this.held.p), { from: this.toX(this.held.p), vel: 0 }); this.wake(); }
+    release(v) { if (!this.held) return; const p = this.held.p - v * 0.28 / (TAU * R * this.cam.unit.at()); this.held = null; const x = this.x.at(), n = this.toX(p); this.x.to(Math.floor(n) + 0.5, { vel: 0, from: x, response: 0.75, bounce: 0.05 }); this.wake(); }
+
+    // --- прокрут. Толчок рукой, потом вязкое и сухое трение: v' = -k·v - c. Путь и время заданы, сила подбирается под них,
+    // поэтому барабан останавливается ровно там, где решил сервер, и ни разу не подправляется по дороге
+    spin(id, { offset = Math.random(), duration = 8, turns } = {}) {
+      const now = performance.now(); this.layout(now); const n = this.cards.length, k = this.cards.findIndex(c => c.id === id), p0 = this.toP(this.x.at(now));
+      const target = this.e[k] + (0.06 + 0.88 * offset) * (this.e[k + 1] - this.e[k]), D = (turns ?? Math.round(duration * 0.48)) + mod(target - p0, 1);
+      const K = 0.5, Ta = Math.min(0.55, duration * 0.18), T = duration - Ta, g1 = (Math.exp(K * T) - 1) / K, g2 = (Math.exp(K * T) - 1 - K * T) / (K * K), c = D / (g1 * Ta / 2 + g2), v0 = c * g1;
+      this.spinning = { t0: now, dur: duration, p: t => t >= duration ? p0 + D : t < Ta ? p0 + v0 * (t / 2 - Ta / TAU * Math.sin(Math.PI * t / Ta) ) : p0 + v0 * Ta / 2 + g2 * c - c / (K * K) * (Math.exp(K * (duration - t)) - 1 - K * (duration - t)), v: t => t >= duration ? 0 : t < Ta ? v0 * (1 - Math.cos(Math.PI * t / Ta)) / 2 : c / K * (Math.exp(K * (duration - t)) - 1) };
+      this.ema = 16.7; this.wake();
+      return new Promise(r => this.spinning.done = r);
+    }
+
+    wake() { this.stale = true; if (!this.raf && !document.hidden) { this.lastT = 0; this.raf = requestAnimationFrame(t => this.frame(t)); } }
+    frame(now) {
+      this.raf = 0; now = Math.max(now, performance.now() - 8);
+      const dt = this.lastT ? Math.min(50, now - this.lastT) : 16.7; if (this.lastT && this.spinning) this.pace(now - this.lastT); this.lastT = now;
+      let gone = false; for (const c of this.cards) if (c.gone && !c.w.moving(now)) gone = true;
+      if (gone && !this.spinning) { const cur = this.x.at(now), n = this.cards.length; let k = Math.floor(mod(cur, n)), f = mod(cur, n) - k; let ref = k; while (this.cards[ref].gone && this.cards.some(c => !c.gone)) { ref = (ref + 1) % n; f = 0; } const id = this.cards[ref].id; this.cards = this.cards.filter(c => !c.gone || c.w.moving(now)); const nk = this.cards.findIndex(c => c.id === id); if (nk >= 0) { this.x = Motion.num(nk + f, { response: 0.55, bounce: 0.12 }); this.x.to(nk + 0.5); } this.stale = true; }
+      const n = this.cards.length; let busy = false; this.busyNums = 0;
+      if (n) {
+        this.layout(now);
+        let p, S = this.spinning;
+        if (S) {
+          const t = (now - S.t0) / 1000; p = S.p(t); this.speed = S.v(t);
+          if (t >= S.dur) { this.spinning = null; const x = this.toX(p); this.x = Motion.num(mod(x, n), { response: 0.55, bounce: 0.12 }); this.x.to(Math.floor(mod(x, n)) + 0.5, { response: 0.5, bounce: 0.3 }); this.speed = 0; setTimeout(S.done, 0); }
+          busy = true;
+        } else { p = this.toP(this.x.at(now)); this.speed = this.held ? 0 : Math.abs(this.x.vel(now)) / n; if (Math.abs(this.speed) < 1e-4) this.speed = 0; }
+        this.p = p; const k = Math.floor(mod(this.toX(mod(p, 1)), n)) % n, f = this.cards[k];
+        const vc = this.speed * n; // карточек в секунду
+        if (f !== this.front) { this.front = f; this.hot = k; this.flick.to(0, { from: 1 }); if (vc < 14) this.tintTo(f); this.on.front?.(f.id, vc); if (S) this.on.tick?.(vc); } else this.hot = k;
+        const amp = 1 - 0.8 * smooth(5, 18, vc); if (Math.abs(amp - this.gateAmp.target) > 0.02) this.gateAmp.to(amp);
+      }
+      const nums = [this.x, ...Object.values(this.cam), this.lamp, this.focus, this.scale, this.pool, this.flick, this.spread, this.count, this.gateAmp, ...this.tint];
+      for (const m of nums) if (m.moving(now)) { busy = true; break; }
+      if (!busy) for (const c of this.cards) if (c.w.moving(now) || c.lift.moving(now) || c.hover.moving(now) || c.glow.moving(now) || c.on.moving(now) || c.fall.moving(now) || this.poster(c.poster).ready.moving(now)) { busy = true; break; }
+      if (busy || this.stale || this.wasBusy) { this.stale = false; this.draw(now, dt); }
+      this.wasBusy = busy; this.on.frame?.(now);
+      if (busy || this.stale || this.held) this.raf = requestAnimationFrame(t => this.frame(t)); else this.lastT = 0;
+    }
+    // слабая видеокарта: сначала меньше проходов размытия, потом меньше точек
+    pace(ms) { this.ema = mix(this.ema ?? 16.7, Math.min(ms, 80), 0.06); if (this.ema > 25 && this.q > 0.55 && performance.now() - this.slow > 1500) { this.slow = performance.now(); if ((this.maxSub ??= 6) > 2) this.maxSub = 2; else { this.q *= 0.8; this.fit(); } } }
+
+    camera(now) {
+      const c = this.cam, unit = c.unit.at(now), D = c.depth.at(now), H = this.H, W = this.W, pitch = c.pitch.at(now) + c.py.at(now), yaw = c.yaw.at(now) + c.px.at(now), ty = 0.55;
+      const d = D + R, eye = [d * Math.sin(yaw) * Math.cos(pitch), ty + d * Math.sin(pitch), d * Math.cos(yaw) * Math.cos(pitch)];
+      const f = unit * D / (H / 2), near = 0.5, far = 60, P = new Float32Array(16); P[0] = f * H / W; P[5] = f; P[10] = (far + near) / (near - far); P[11] = -1; P[14] = 2 * far * near / (near - far);
+      P[8] = -c.cx.at(now) / (W / 2); P[9] = c.cy.at(now) / (H / 2);
+      this.eye = eye; return this.vp = mul(P, lookAt(eye, [0, ty, 0]));
+    }
+    project(x, y, z) { const m = this.vp, w = m[3] * x + m[7] * y + m[11] * z + m[15]; return [(1 + (m[0] * x + m[4] * y + m[8] * z + m[12]) / w) * this.W / 2, (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * this.H / 2, w]; }
+    // карточки для положения p → буфер
+    pose(now, p) {
+      const n = this.cards.length, I = this.inst, sm = this.smear || 0, e = this.e, amp = this.gateAmp.at(now), focus = this.focus.at(now), cnt = this.count.at(now);
+      const spread = this.spread.at(now) * smooth(6, 16, cnt), bill = 1 - smooth(4, 14, cnt), q = p - Math.floor(p); let j = 0; this.poses = [];
+      for (let i = 0; i < n; i++) {
+        const c = this.cards[i], s = e[i + 1] - e[i], mid = (e[i] + e[i + 1]) / 2; let a = mid - q; a -= Math.round(a); a *= TAU;
+        const half = Math.PI * s, u = Math.abs(a) / Math.max(half, 0.02), gate = 1 - smooth(0.4, 1.6, u), open = gate * amp, sg = clamp(a / Math.max(half * 1.2, 0.02), -1, 1), far = Math.abs(a) / Math.PI;
+        const pos = a + sg * spread * (1 - open) * (1 - far), tilt = mix(mix(1.24, Math.PI / 2, far), Math.abs(a) * 0.75, bill), yaw = pos - sg * (1 - open) * tilt;
+        const hero = gate * focus, fall = c.fall.at(now), rc = mix(R - 0.46, R + 0.24, open) + hero * 0.55 + c.hover.at(now) * 0.05 + fall * 0.5, y = 0.012 + open * 0.07 + c.lift.at(now) + c.hover.at(now) * 0.09 + hero * 0.1 - fall * fall * 2.2;
+        const cy = Math.cos(yaw), sy = Math.sin(yaw), tip = fall * 1.1, ct = Math.cos(tip), st = Math.sin(tip), k = c.hide ? 0 : c.gone && !fall ? clamp(s * n * 1.4) : 1, x = rc * Math.sin(pos), z = rc * Math.cos(pos);
+        // M = T · Ry(yaw) · Rx(tip) · S
+        I.set([cy * k, 0, -sy * k, 0, sy * st * k, ct * k, cy * st * k, 0, sy * ct, -st, cy * ct, 0, x, y, z, 1], j * 20);
+        const sl = this.poster(c.poster), on = c.on.at(now), light = (0.12 + 0.88 * sl.ready.at(now)) * mix(1, mix(0.075, 1.06, gate), focus) * (1 + c.glow.at(now) * 0.5 + c.hover.at(now) * 0.35);
+        const fog = Math.max(smooth(0.9, -2.7, z) * mix(0.45, 0.9, smooth(3, 12, cnt)), 1 - on, fall ? smooth(0.35, 1, fall) : 0);
+        I.set([sl.layer, light, clamp((R - z) * 0.55, 0, 2) + (1 - gate) * focus * 3.2 + sm, fog], j * 20 + 16);
+        this.poses.push({ c, m: j, z, gate }); j++;
+      }
+      return j;
+    }
+    draw(now, dt) {
+      const gl = this.gl, vp = this.camera(now), W = this.cv.width, H = this.cv.height, n = this.cards.length;
+      gl.viewport(0, 0, W, H);
+      const o = this.project(0, 0, 0), v = this.speed * dt / 1000 * 0.55, px = v * TAU * R * this.cam.unit.at(now) * this.dpr, M = this.spinning ? clamp(Math.ceil(px / 5), 1, this.maxSub ?? 6) : 1;
+      this.smear = M > 1 ? clamp(Math.log2(px / M / 2.2), 0, 3) : 0;
+      const env = P => { const u = P.u; gl.useProgram(P.p); gl.uniform4f(u.uPool, o[0] * this.dpr, H - o[1] * this.dpr, this.cam.unit.at(now) * 2.9 * this.dpr, this.pool.at(now)); gl.uniform3fv(u.uTint, this.tint.map(t => Math.max(0, t.at(now)))); if (u.uFocus) gl.uniform1f(u.uFocus, this.focus.at(now)); if (u.uEye) gl.uniform3fv(u.uEye, this.eye); if (u.uVP) gl.uniformMatrix4fv(u.uVP, false, vp); if (u.uLamp) gl.uniform1f(u.uLamp, this.lamp.at(now)); };
+      if (n) { const d = new Float32Array((n + 1) * 2); for (let i = 0; i <= n; i++) { d[i * 2] = this.e[i]; d[i * 2 + 1] = this.cards[i]?.glow.at(now) ?? 0; } gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.edge); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n + 1, 1, gl.RG, gl.FLOAT, d); }
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
+      env(this.pc); gl.uniform1i(this.pc.u.uTex, 0);
+      env(this.pt); gl.uniform1i(this.pt.u.uEdge, 1); gl.uniform1i(this.pt.u.uN, n); gl.uniform1f(this.pt.u.uHot, this.hot ?? -1); gl.uniform1f(this.pt.u.uFlick, this.flick.at(now)); gl.uniform1f(this.pt.u.uScale, n ? this.scale.at(now) : 0.0);
+      env(this.pb);
+      const solids = (p, count) => { for (const mir of [0, 1]) {
+        gl.useProgram(this.pc.p); gl.uniform1f(this.pc.u.uMir, mir); gl.bindVertexArray(this.mc.vao); if (count) gl.drawElementsInstanced(gl.TRIANGLES, this.mc.n, gl.UNSIGNED_SHORT, 0, count);
+        gl.useProgram(this.pt.p); gl.uniform1f(this.pt.u.uMir, mir); gl.uniform1f(this.pt.u.uP, p - Math.floor(p)); gl.bindVertexArray(this.mt.vao); gl.drawElements(gl.TRIANGLES, this.mt.n, gl.UNSIGNED_SHORT, 0); } };
+      // размытие: кадр складывается из M положений барабана за время кадра
+      for (let m = 0; m < M; m++) {
+        const p = (this.p ?? 0) - v * m / M, count = n ? this.pose(now, p) : 0;
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.ib); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.inst, 0, count * 20);
+        gl.clear(gl.DEPTH_BUFFER_BIT); gl.depthMask(true);
+        if (M > 1) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1 / (m + 1)); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); gl.colorMask(false, false, false, false); gl.depthFunc(gl.LESS); solids(p, count); gl.colorMask(true, true, true, true); gl.depthMask(false); gl.depthFunc(gl.EQUAL); solids(p, count); }
+        else { gl.disable(gl.BLEND); gl.depthFunc(gl.LESS); solids(p, count); }
+        gl.depthFunc(gl.LEQUAL); gl.depthMask(false); gl.useProgram(this.pb.p); gl.bindVertexArray(this.ve); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthMask(true);
+      }
+      gl.bindVertexArray(null); if (M > 1) this.pose(now, this.p);
+    }
+    // --- что под указателем и где карточка на экране ---
+    quad(m) { const I = this.inst, o = m * 20, at = (x, y) => this.project(I[o] * x + I[o + 4] * y + I[o + 12], I[o + 1] * x + I[o + 5] * y + I[o + 13], I[o + 2] * x + I[o + 6] * y + I[o + 14]); return [at(-0.5, 0), at(0.5, 0), at(0.5, 1.5), at(-0.5, 1.5)]; }
+    pick(mx, my) {
+      let best = null, bz = 1e9;
+      for (const s of this.poses ?? []) { if (s.z < -0.4) continue; const q = this.quad(s.m); let inside = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; inside += Math.sign((b[0] - a[0]) * (my - a[1]) - (b[1] - a[1]) * (mx - a[0])); } const z = (q[0][2] + q[1][2]) / 2; if (Math.abs(inside) === 4 && z < bz) { bz = z; best = s.c; } }
+      return best;
+    }
+    rect(id) { const s = this.poses?.find(s => s.c.id === id); if (!s) return null; const q = this.quad(s.m), xs = q.map(v => v[0]), ys = q.map(v => v[1]); return new DOMRect(Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); }
+    to(goals, opt) { for (const [k, v] of Object.entries(goals)) (this.cam[k] ?? this[k]).to(v, opt); this.wake(); }
+  }
+  // страница открыта как файл: браузер не отдаёт пиксели соседних картинок, берём постеры, вшитые в c-posters.js
+  let inl; const inlinePosters = () => inl ??= new Promise(r => { const s = document.createElement('script'); s.src = 'c-posters.js'; s.onload = () => r(window.POSTERS); s.onerror = () => r(null); document.head.append(s); });
+  return Drum;
+})();
+
+</script>
+<script>
+const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const lerp = (a, b, t) => a + (b - a) * t, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), ease = t => t * t * (3 - 2 * t);
+const people = DEMO.people.filter(p => !p.off), films = DEMO.films.filter(f => f.state === 'on').map(f => ({ ...f, w: f.share / (1 + 0.25 * f.votes.length) }));
+const HERO = films.find(f => f.title === 'Интерстеллар') ?? films[0], cv = $('#drum');
+// ?rooms=0 — первый заход
+let rooms = new URLSearchParams(location.search).get('rooms') === '0' ? [] : [{ n: DEMO.room, t: 'вчера' }, { n: 'Аниме по средам', t: '6 дней назад' }, { n: 'Новогодняя', t: '12 дней назад' }];
+let drum, stop = false, votes = -1, crew = -1, spun = false, spinning = false, won = null;
+try { drum = new Drum(cv, {}); } catch (e) { console.warn(e); }
+const deck = () => drum.set(films);
+
+// ===== камера ведётся прокруткой: у каждого раздела свой ракурс, между ними барабан едет без склеек =====
+// rx, ry — где на экране передняя кромка барабана; u — размер карточки
+const D0 = 7.2, Y = (y, z, th) => { const v = y - 0.55; return D0 * (v * Math.cos(th) - z * Math.sin(th)) / (D0 + 2.1 - v * Math.sin(th) - z * Math.cos(th)); };
+function shots() {
+  const W = innerWidth, H = innerHeight, ph = W < 768, top = $('.hero').lastElementChild.previousElementSibling.getBoundingClientRect().bottom + scrollY + (ph && rooms.length ? 60 : 28), fit = (th, ry) => (ry - top) / (Y(1.5, -2.1, th) - Y(-0.225, 2.455, th));
+  return ph ? [
+    { u: Math.min(W / 2.3, fit(0.2, H - 20)), th: 0.2, yaw: 0, rx: 0, ry: H - 20 }, { u: W / 3.3, th: 0.44, yaw: 0.3, rx: 0, ry: H * 0.55, sc: 0.7 }, { u: W / 1.95, th: 0.27, yaw: 0, rx: 0, ry: H * 0.54, sc: 1 }, { u: W / 2.1, th: 0.165, yaw: 0, rx: 0, ry: H * 0.58, sc: 0.8 }, { u: W / 1.8, th: 0.1, yaw: 0, rx: 0, ry: H * 1.42, dim: 0.6 }
+  ] : [
+    { u: Math.min(W / 4.4, fit(0.2, H - 28)), th: 0.2, yaw: 0, rx: 0, ry: H - 28 }, { u: Math.min(W / 6.8, H / 3.7), th: 0.46, yaw: 0.34, rx: W * 0.235, ry: H * 0.83, sc: 0.5 }, { u: Math.min(W / 3.1, H / 1.9), th: 0.27, yaw: 0, rx: W * 0.23, ry: H * 0.76, sc: 1 }, { u: Math.min(W / 5.2, H / 2.8), th: 0.165, yaw: 0, rx: W * 0.2, ry: H * 0.83, sc: 0.6 }, { u: Math.min(W / 4.6, H / 2.6), th: 0.1, yaw: 0, rx: 0, ry: H * 1.36, dim: 0.6 }
+  ];
+}
+let S = shots();
+const tops = () => [0, 1, 2, 3, 4].map(i => $('#s' + i)).map(e => e.offsetTop + Math.max(0, e.offsetHeight - innerHeight) / 2);
+let T = tops();
+function onScroll(first) {
+  if (!drum || stop) return; const y = scrollY; let i = 0; while (i < 3 && y > T[i + 1]) i++;
+  const t = clamp((y - T[i]) / (T[i + 1] - T[i])), hold = ease(clamp((t - 0.12) / 0.76)), a = S[i], b = S[i + 1], g = k => lerp(a[k] ?? 0, b[k] ?? 0, hold), u = Math.exp(lerp(Math.log(a.u), Math.log(b.u), hold)), th = g('th');
+  const opt = { response: first ? 0.01 : 0.38 }; drum.to({ unit: u, pitch: th, yaw: g('yaw'), cx: g('rx'), cy: g('ry') - innerHeight / 2 + u * Y(-0.225, 2.455, th) }, opt);
+  const dim = g('dim'); $('#scrim').style.opacity = g('sc'); drum.to({ lamp: 1 - dim * 0.8, pool: 1 - dim * 0.55, scale: 1 - dim }, { response: 0.4 });
+  const at = k => (y - T[k]) / innerHeight; // насколько раздел прошёл середину экрана
+  // раздел 1: карточки каждого по очереди поднимаются над барабаном
+  const c = Math.abs(at(1)) < 0.62 ? clamp(Math.floor((at(1) + 0.4) / 0.8 * people.length), 0, people.length - 1) : -1;
+  if (c !== crew) { crew = c; drum.raise(new Set(c < 0 ? [] : films.filter(f => f.by === people[c].id).map(f => f.id)), 0.3); [...$('#crew').children].forEach((e, k) => e.classList.toggle('on', k === c)); if (c < 0) drum.go(HERO.id); else { const own = films.filter(f => f.by === people[c].id); drum.go(own[own.length >> 1].id); }
+    if (c >= 0) { const n = films.filter(f => f.by === people[c].id).length; $('#crewN').textContent = `${people[c].name}, ${n} ${n % 10 === 1 && n !== 11 ? 'фильм' : n % 10 > 1 && n % 10 < 5 && n > 20 || n < 5 ? 'фильма' : 'фильмов'}`; } }
+  // раздел 2: голоса прибавляются — дуга растёт
+  const v = at(2) < -0.75 ? 0 : clamp(Math.floor((at(2) + 0.34) / 0.2), 0, 3); if (v !== votes && !spinning) { votes = v; HERO.w = HERO.w0 * (1 + 0.25 * v); deck(); odds(HERO.w / films.reduce((s, f) => s + f.w, 0)); [...$('#hearts').children].forEach((e, k) => e.classList.toggle('on', k < v)); }
+  // раздел 3: первый прокрут начинается сам
+  if (at(3) > -0.3 && at(3) < 0.5 && !spun) { spun = true; spin(); }
+  if ((at(3) < -0.6 || at(3) > 0.55) && won) unwin();
+  idle = Math.abs(at(0)) < 0.4;
+}
+const oddsN = Motion.num(0, { response: 0.6 }); let oddsR = 0;
+function odds(x) { const fresh = !oddsN.target; oddsN.to(x * 100, fresh ? { from: x * 100 } : {}); const f = () => { $('#odds').textContent = oddsN.at().toFixed(1).replace('.', ',') + '\u00a0%'; oddsR = oddsN.moving() ? requestAnimationFrame(f) : 0; }; if (!oddsR) f(); }
+
+async function spin() {
+  if (spinning || !drum) return; spinning = true; if (won) unwin(); const b = $('#try'); b.disabled = true; b.textContent = 'Крутится'; $('#res').style.opacity = 0;
+  let r = Math.random() * films.reduce((s, f) => s + f.w, 0), f = films.find(f => (r -= f.w) <= 0) ?? films[0];
+  await drum.spin(f.id, { duration: 6.5 }); won = f; spinning = false; b.disabled = false; b.textContent = 'Ещё раз'; $('#res').textContent = f.title; $('#res').style.opacity = 1;
+  drum.focus.to(0.62, { bounce: 0.12 }); drum.lamp.to(1, { from: 1.6, response: 0.9 }); drum.tintTo(drum.get(f.id), 2); drum.wake(); onScroll();
+}
+function unwin() { won = null; drum.focus.to(0); drum.wake(); }
+$('#try').addEventListener('click', spin);
+
+// на первом экране барабан сам перелистывает карточки, пока его не взяли рукой
+let idle = true, touched = false; setInterval(() => { if (idle && !touched && !spinning && !document.hidden && !Motion.calm()) drum?.step(1); }, 2400);
+let g = null; cv.addEventListener('pointerdown', e => { if (spinning || !drum) return; cv.setPointerCapture(e.pointerId); g = { x: e.clientX, x0: e.clientX, t: e.timeStamp, v: 0 }; });
+addEventListener('pointermove', e => {
+  if (drum && e.pointerType === 'mouse' && !Motion.calm()) { drum.cam.px.to(-(e.clientX / innerWidth - 0.5) * 0.12); drum.cam.py.to((e.clientY / innerHeight - 0.5) * 0.05); drum.wake(); }
+  if (!g) return; if (!g.on && Math.abs(e.clientX - g.x0) > 5) { g.on = touched = true; if (won) unwin(); cv.classList.add('held'); drum.grab(); } if (g.on) { const dx = e.clientX - g.x; g.v = g.v * 0.6 + dx / Math.max(1, e.timeStamp - g.t) * 400; g.x = e.clientX; g.t = e.timeStamp; drum.drag(dx); }
+});
+for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, e => { if (!g) return; const d = g; g = null; cv.classList.remove('held'); if (d.on) return drum.release(e.timeStamp - d.t > 80 ? 0 : d.v); const c = n === 'pointerup' && drum.pick(e.clientX, e.clientY); if (c) { touched = true; drum.go(c.id); } });
+
+// вход в комнату: слова уходят, барабан едет ровно на то место, где он стоит в комнате
+function enter() {
+  if (stop) return; stop = true; document.body.classList.add('leaving'); if (!drum) return location.href = 'c-room.html';
+  const H = innerHeight, rim = H - 246 - 36, th = 0.165, u = Math.min((rim - 140) / (Y(1.57, 2.34, th) - Y(-0.225, 2.455, th)), innerWidth / 3.5);
+  drum.focus.to(0); drum.to({ unit: u, pitch: th, yaw: 0, cx: 0, cy: rim - H / 2 + u * Y(-0.225, 2.455, th), lamp: 1, pool: 1, scale: 1 }, { response: 0.7 }); setTimeout(() => location.href = 'c-room.html', Motion.calm() ? 0 : 760);
+}
+$('#make').addEventListener('submit', e => { e.preventDefault(); enter(); });
+$('#new').addEventListener('click', () => { scrollTo({ top: 0, behavior: Motion.calm() ? 'auto' : 'smooth' }); setTimeout(() => $('#make input').focus({ preventScroll: true }), 700); });
+
+function drawRooms() {
+  const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>', b = document.querySelectorAll('[data-back]'); for (const x of b) { x.hidden = !rooms.length; if (rooms[0]) x.innerHTML = `Вернуться: ${esc(rooms[0].n)}<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`; }
+  $('#rooms').hidden = !rooms.length; $('#roomsH').textContent = rooms.length ? 'Ваши комнаты' : 'Соберите друзей'; $('#rooms').innerHTML = rooms.map((r, i) => `<li><a href="c-room.html">${esc(r.n)}<span>${r.t}</span></a><button class="press" data-i="${i}" aria-label="Убрать из списка">${X}</button></li>`).join('');
+}
+document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', enter));
+$('#rooms').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; const li = b.closest('li'), rest = [...li.parentNode.children].filter(x => x !== li); rooms.splice([...li.parentNode.children].indexOf(li), 1); li.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.96)' }], { duration: 160, fill: 'forwards' }).finished.then(() => { if (!rooms.length) drawRooms(); else { Motion.flip(rest, () => li.remove()); document.querySelectorAll('[data-back]').forEach(x => x.firstChild.textContent = `Вернуться: ${rooms[0].n}`); } }); });
+
+$('#crew').innerHTML = people.map(p => `<span class="ava" style="--c:${p.color}">${p.name[0]}</span>`).join(''); $('#hearts').innerHTML = people.slice(1, 4).map(p => `<span class="ava" style="--c:${p.color}">${p.name[0]}</span>`).join('');
+drawRooms(); HERO.w0 = HERO.w;
+if (drum) { deck(); const k = films.indexOf(HERO); drum.x = Motion.num(k + 0.5, { response: 0.9, bounce: 0.1 }); onScroll(true); drum.to({ pitch: drum.cam.pitch.target }, { from: 0.5, response: 1.8 }); }
+addEventListener('scroll', () => onScroll(), { passive: true }); const re = () => { S = shots(); T = tops(); onScroll(); }; addEventListener('resize', re); document.fonts?.ready.then(re);
+</script>
+</body>
+</html>

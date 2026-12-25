@@ -1,0 +1,108 @@
+/* Reelette: токены, сброс и общие детали (кнопка, переключатель, поле, меню, окно). Подключается первым на каждой странице.
+   Одна тёмная тема. Свет — единственный акцент: --lamp только у «Крутить», выбранного, своего голоса, метки и шкалы.
+   Без рамок, разделителей, капса, стекла и размытия. Мельче 13px нет. */
+:root {
+  /* зал и плашки: плашка отличима от зала тоном, без обводки */
+  --hall: #0A0A0C; --deep: #050506; --s1: #17171B; --s2: #222227; --s3: #303037; --s4: #3E3E47;
+  /* текст. Контраст посчитан: tx и tx2 — на любой плашке (не ниже 4,9), tx3 — только на зале и s1 (на s2 уже 4,0), bad — до s2 */
+  --tx: #F5F5F7; --tx2: #A3A3AD; --tx3: #84848F; --bad: #FF6B5E;
+  --lamp: #FFFFFF; --on-lamp: #0A0A0C;
+  /* шрифты и ступени: 13 / 15 / 17 / 20 / 28 / 44 / 72; крупные растут с экраном от 1920 */
+  --font: Manrope, system-ui, sans-serif; --font-big: "Wix Madefor Display", Manrope, system-ui, sans-serif;
+  --t28: clamp(28px, 1.46vw, 40px); --t44: clamp(44px, 2.3vw, 64px); --t72: clamp(72px, 3.75vw, 104px);
+  /* поле страницы, радиусы: панель 28, внутри строка 16, миниатюра 8; цель касания 40, на телефоне 44 */
+  --m: 24px; --r: 28px; --r-row: 16px; --r-th: 8px; --tap: 40px;
+  /* пружины: ui — меню и строки, move — переезды. Длительность всегда парой с кривой */
+  --ui: linear(0,.05,.159,.288,.415,.53,.628,.71,.776,.828,.87,.901,.926,.945,.959,.969,.977,.983,.988,.991,.993,.995,.996,.997,1); --ui-t: 475ms;
+  --move: linear(0,.047,.155,.289,.425,.551,.661,.752,.824,.88,.922,.952,.973,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.004,1.003,1.003,1); --move-t: 580ms;
+  /* слои снизу вверх; заставки выбывания (modes/show.css) — 30, между сценой и интерфейсом */
+  --z-scene: 0; --z-ui: 40; --z-panel: 46; --z-pop: 47; --z-toss: 48; --z-dlg: 50; --z-top: 60; --z-toast: 80; --z-tip: 90;
+  /* старые имена: их читают wheel.js и nicks.css */
+  --seg: var(--s1), var(--s2);
+  --acc: var(--lamp); --acc-hi: var(--lamp); --btn: var(--tx); --sheetA: var(--deep); --hero: var(--hall); --glow: color-mix(in srgb, var(--lamp) 45%, transparent);
+  color-scheme: dark;
+}
+/* «Тема» в настройках: зал, плашки и свет вместе. Без выбора — чёрная (:root); прежние имена mono и ulya дают её же */
+[data-pal="noir"] { --hall: #0A0A0C; --s4: #3E3E47; --lamp: #FFFFFF; }
+[data-pal="violet"] { --hall: #0B0912; --deep: #060509; --s1: #181524; --s2: #231F34; --s3: #312B48; --s4: #40395C; --tx2: #A9A3BD; --tx3: #8A84A0; --lamp: #9D8CFF; --on-lamp: #0E0A20; }
+[data-pal="night"] { --hall: #070A12; --deep: #04060B; --s1: #111827; --s2: #1A2336; --s3: #26324A; --s4: #334260; --tx2: #9DA8BD; --tx3: #7C889F; --lamp: #6EA8FF; --on-lamp: #06101F; }
+[data-pal="ember"] { --hall: #110709; --deep: #090405; --s1: #221114; --s2: #30191D; --s3: #41242A; --s4: #543138; --tx2: #BBA2A5; --tx3: #9B8386; --lamp: #FF5247; --on-lamp: #1D0503; }
+[data-pal="lime"] { --lamp: #D2FF3C; --on-lamp: #101600; }
+[data-pal="pink"] { --lamp: #FF6BAE; --on-lamp: #20030F; }
+[data-pal="amber"] { --hall: #141312; --deep: #0C0B0A; --s1: #22211F; --s2: #2D2B28; --s3: #3A3834; --s4: #474440; --tx2: #ABA79F; --tx3: #8C887F; --lamp: #FFB02E; --on-lamp: #1B1206; }
+@media (max-width: 767px) { :root { --m: 16px; --tap: 44px; } }
+/* «Уменьшить движение»: всё сразу на месте. Анимации, конца которых ждёт код (реакции, сообщения), меняются по месту */
+@media (prefers-reduced-motion: reduce) { :root { --ui-t: 1ms; --move-t: 1ms; } }
+
+/* ---------- сброс ---------- */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; }
+body { background: var(--hall); color: var(--tx); font: 500 15px/20px var(--font); -webkit-font-smoothing: antialiased; }
+button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; touch-action: manipulation; }
+button:disabled { cursor: default; }
+a { color: inherit; text-decoration: none; }
+p { margin: 0; }
+h1, h2, h3 { margin: 0; font: 800 20px/24px var(--font-big); letter-spacing: -.035em; text-wrap: balance; }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+[hidden] { display: none !important; }
+img.img-lost { visibility: hidden; } /* не загрузилась после повторов (core.js): без значка битой картинки */
+:focus-visible { outline: 2px solid var(--tx); outline-offset: 2px; }
+.m { color: var(--tx2); }
+/* показать и спрятать (vis в core.js, там же срок 140 мс): проявляется со сдвигом, уходит короче */
+.fx:not([hidden]) { animation: fxIn .2s cubic-bezier(.23, 1, .32, 1); }
+.fx.leaving { animation: fxOut .14s cubic-bezier(.23, 1, .32, 1) forwards; pointer-events: none; }
+@keyframes fxIn { from { opacity: 0; translate: 0 var(--shift, 6px); } }
+@keyframes fxOut { to { opacity: 0; translate: 0 var(--shift, 6px); } }
+.fx.fade { --shift: 0px; }
+@media (prefers-reduced-motion: reduce) { .fx { --shift: 0px; } }
+
+/* ---------- общие детали ----------
+   Имена новые нарочно: .btn, .modal, .seg, .stage, .now, .r, .film заняты старыми режимами (modes/legacy.css) */
+.bt { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--tap); padding: 0 16px; border-radius: 20px; background: var(--s2); color: var(--tx); font-weight: 600; white-space: nowrap; transition: background-color .12s, scale .16s; }
+.bt:active:not(:disabled) { scale: .97; }
+.bt:disabled { opacity: .45; }
+.bt-ico { width: var(--tap); padding: 0; flex: none; }
+.bt-main { background: var(--tx); color: var(--deep); }
+@media (hover: hover) { .bt:hover:not(:disabled) { background: var(--s3); } .bt-main:hover:not(:disabled) { background: #FFF; } }
+/* переключатель вариантов: выбранный — button.on, за ним ездит .pick-ind (placeSeg в core.js: внутренний отступ ровно 4px) */
+.pick { position: relative; display: flex; padding: 4px; border-radius: 20px; background: var(--s2); isolation: isolate; }
+.pick button { flex: 1; min-height: calc(var(--tap) - 4px); padding: 0 12px; border-radius: 16px; font-weight: 600; white-space: nowrap; color: var(--tx2); }
+.pick button.on { color: var(--tx); }
+.pick-ind { position: absolute; z-index: -1; left: 4px; top: 4px; bottom: 4px; width: 0; border-radius: 16px; background: var(--s3); transition: transform var(--ui-t) var(--ui), width var(--ui-t) var(--ui); }
+/* выключатель: строка-подпись с настоящим checkbox */
+.sw { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; cursor: pointer; }
+.sw input { appearance: none; position: relative; flex: none; width: 44px; height: 26px; margin: 0; border-radius: 13px; background: var(--s3); cursor: inherit; transition: background-color .2s; }
+.sw input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--tx); transition: transform var(--ui-t) var(--ui), background-color .2s; }
+.sw input:checked { background: var(--lamp); }
+.sw input:checked::after { transform: translateX(18px); background: var(--on-lamp); }
+.sw input:disabled { opacity: .45; }
+.fld { width: 100%; min-height: 48px; padding: 0 16px; border: 0; border-radius: var(--r-row); background: var(--s2); }
+textarea.fld { padding: 12px 16px; resize: vertical; }
+::placeholder { color: var(--tx2); opacity: 1; }
+/* ползунок: --f — доля 0…1, её пишет код. Через :where, иначе перебьёт ползунки старых режимов */
+:where(input[type="range"]) { appearance: none; width: 100%; height: 4px; margin: 10px 0; border-radius: 2px; background: linear-gradient(90deg, var(--tx) calc(var(--f, 0) * 100%), var(--s3) 0); cursor: pointer; }
+:where(input[type="range"])::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--tx); }
+:where(input[type="range"])::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--tx); }
+/* меню у своей кнопки (setPop в panels.js) и его строка */
+.pop { position: absolute; z-index: var(--z-pop); top: calc(100% + 8px); right: 0; min-width: 220px; padding: 8px; border-radius: var(--r); background: var(--s1); box-shadow: 0 16px 48px rgba(0, 0, 0, .5); }
+.mi { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 16px; border-radius: 20px; text-align: left; white-space: nowrap; font-weight: 600; }
+.mi.on { color: var(--lamp); }
+.mi.bad { color: var(--bad); }
+@media (hover: hover) { .mi:hover { background: var(--s2); } }
+/* окно (openModal в core.js): .open включает появление, на закрытие код ждёт 300 мс. .side — листом справа */
+.dlg { position: fixed; inset: 0; z-index: var(--z-dlg); display: grid; place-items: center; padding: 16px; overflow-y: auto; background: rgba(0, 0, 0, .6); opacity: 0; transition: opacity .2s; }
+.dlg.open { opacity: 1; }
+.dlg-card { position: relative; display: grid; gap: 16px; width: min(440px, 100%); padding: 24px; border-radius: var(--r); background: var(--s1); transform: translateY(12px); transition: transform var(--ui-t) var(--ui); }
+.dlg.open .dlg-card { transform: none; }
+.dlg-card:focus { outline: 0; }
+.dlg-card.wide { width: min(720px, 100%); }
+.dlg-card > h2 { padding-right: 48px; font-size: var(--t28); line-height: 1.15; }
+.dlg-x { position: absolute; right: 16px; top: 16px; width: var(--tap); height: var(--tap); display: grid; place-items: center; border-radius: 50%; }
+.dlg.side { place-items: stretch end; }
+@media (hover: hover) { .dlg-x:hover { background: var(--s2); } }
+/* уведомления: core.js toast, ошибка — .bad */
+.toasts { position: fixed; z-index: var(--z-toast); left: 0; right: 0; bottom: 112px; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+.toast { max-width: min(480px, calc(100vw - 32px)); padding: 12px 20px; border-radius: 22px; background: var(--s3); font-weight: 600; animation: fxIn .2s; }
+.toast.bad { color: #FFB3AA; }
+.toast.leaving { animation: fxOut .2s forwards; }

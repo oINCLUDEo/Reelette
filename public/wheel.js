@@ -1,7 +1,6 @@
 // Колесо на canvas. Угол хранится в оборотах: rot ≡ −(позиция под стрелкой).
 class Wheel {
-  constructor(canvas, { onTick, onCurrent, onSlow, idleSpeed = 0, hubButton = false } = {}) {
-    this.hubButton = hubButton; // центр закрыт DOM-кнопкой, рисовать его не нужно
+  constructor(canvas, { onTick, onCurrent, onSlow } = {}) {
     this.cv = canvas;
     this.ctx = canvas.getContext('2d');
     this.cache = document.createElement('canvas');
@@ -10,18 +9,16 @@ class Wheel {
     this.anim = null;
     this.onTick = onTick || (() => {});
     this.onCurrent = onCurrent || (() => {});
-    this.onSlow = onSlow; // похоже, устройство не тянет эффекты — один раз за жизнь страницы (app.js предлагает лёгкий режим)
+    this.onSlow = onSlow; // похоже, устройство не тянет эффекты — один раз за жизнь страницы (panels.js предлагает лёгкий режим)
     this.bornAt = performance.now();
-    this.idleSpeed = idleSpeed;
     this.images = new Map();
     this.dirty = true;
     this.curId = null;
-    this.tint = null; // цвет постера под стрелкой (app.js): подсветка сектора и свечение ламп
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches; // без вспышек ламп
     this.readColors();
     this.textW = new Map(); // ширина подписи кеглем 100px: ширина текста растёт с кеглем линейно, мерить каждую сборку незачем
     // подписи рисуются шрифтом интерфейса: когда он догрузился, ширины меряются заново и кэш пересобирается
-    // (и на каждую догрузку: Carlito приходит кусками по алфавитам, и «ł», «ż» могут догрузиться посреди вечера)
+    // (и на каждую догрузку: шрифт приходит кусками по алфавитам, и «ł», «ż» могут догрузиться посреди вечера)
     const refont = () => { this.textW.clear(); this.dirty = true; };
     document.fonts?.ready.then(refont);
     document.fonts?.addEventListener?.('loadingdone', refont);
@@ -36,14 +33,9 @@ class Wheel {
     this.colors = {
       seg: cs.getPropertyValue('--seg').split(',').map(s => s.trim()).filter(Boolean),
       accent: cs.getPropertyValue('--acc').trim(),
-      accentL: cs.getPropertyValue('--acc-hi').trim(),
       light: cs.getPropertyValue('--btn').trim(),
       bg: cs.getPropertyValue('--sheetA').trim(),
       bg2: cs.getPropertyValue('--s2').trim(),
-      rimA: cs.getPropertyValue('--s3').trim(),
-      rimB: cs.getPropertyValue('--sheetA').trim(),
-      ink: cs.getPropertyValue('--tx').trim(),
-      muted: cs.getPropertyValue('--tx3').trim(),
     };
     this.dirty = true;
   }
@@ -65,7 +57,7 @@ class Wheel {
     const seen = new Set();
     for (const f of list) {
       const old = byId.get(f.id);
-      next.push({ id: f.id, title: f.title, poster: f.poster, color: f.color, w: old ? old.w : (snap ? f.weight : 0), target: f.weight });
+      next.push({ id: f.id, title: f.title, poster: f.poster, color: f.color, finish: f.finish, w: old ? old.w : (snap ? f.weight : 0), target: f.weight });
       seen.add(f.id);
       if (f.poster) this.loadImage(f.poster);
     }
@@ -83,7 +75,7 @@ class Wheel {
     // (музыка, чат, оценки), а пересборка с постерами — самое дорогое в кадре. Новые веса перетекают в frame(), он и пересоберёт
     const same = !snap && next.length === prev.length && next.every((n, i) => {
       const o = prev[i];
-      return o.id === n.id && o.title === n.title && o.poster === n.poster && o.color === n.color && !o.dying === !n.dying;
+      return o.id === n.id && o.title === n.title && o.poster === n.poster && o.color === n.color && o.finish === n.finish && !o.dying === !n.dying;
     });
     if (!same) { this.dirty = true; this.shown = null; }
   }
@@ -122,6 +114,7 @@ class Wheel {
   }
 
   // Ближе к финалу выбывания: замах назад перед стартом (wind, мс; back — доля оборота) и более долгое доползание (k).
+  // У остальных вместо замаха пауза, пока искра летит в лампу (spin), и потом разгон
   static feel(stage) {
     if (stage === 'final') return { k: 4, wind: 900, back: 0.06 };
     if (stage === 'semi') return { k: 3.8, wind: 650, back: 0.04 };
@@ -138,7 +131,10 @@ class Wheel {
     const { k, wind, back } = Wheel.feel(spin.stage);
     this.rot = from;
     this.mood = spin.stage || null;
-    this.anim = { from, to, dur, k, wind: Math.min(wind, dur / 4), back, start: performance.now() - elapsedMs, done };
+    // искра из кнопки «Крутить» долетает до лампы на 420-й мс (scene.js launchFx, lantern.js spark); у быстрых прокрутов выбывания пауза короче.
+    // Колесо встаёт там же и тогда же, что без паузы
+    const wait = wind ? 0 : Math.min(420, dur * 0.1);
+    this.anim = { from, to, dur, k, wait, wind: Math.min(wind, dur / 4), back, start: performance.now() - elapsedMs, done };
   }
 
   setAngle(a) {
@@ -151,10 +147,14 @@ class Wheel {
     if (Math.abs(((this.rot - (this.labelRot || 0)) % 1 + 1) % 1) > 1e-6) { this.labelRot = this.rot; this.dirty = true; }
   }
 
-  // остановка: сектор под стрелкой на миг приподнимается над колесом (app.js landFx)
+  // остановка: сектор под стрелкой на миг приподнимается над колесом (scene.js landFx)
   land() { this.landAt = performance.now(); }
 
-  static ease(t, k = 3.4) { return 1 - Math.pow(1 - t, k); }
+  // путь к моменту t: торможение степенью k; up — доля времени на разгон, скорость в нём растёт ровно
+  static ease(t, k = 3.4, up = 0) {
+    const c = 1 / ((1 - up) ** (k - 1) * (k * up / 2 + 1 - up));
+    return t < up ? c * k * (1 - up) ** (k - 1) * t * t / (2 * up) : 1 - c * (1 - t) ** k;
+  }
 
   // веса, которые сейчас нарисованы (на слабом устройстве картинка отстаёт от перетекания на ступеньку):
   // фильм под стрелкой, название над колесом и подсветка считаются по ним, чтобы не расходиться с картинкой
@@ -171,6 +171,36 @@ class Wheel {
       if (p < acc) return i;
     }
     return this.items.length - 1;
+  }
+
+  // угол на этот кадр. Отдельно от рисования: объёмное кольцо (lantern.js) крутится по этим же формулам
+  turn(now, dt) {
+    const prevRot = this.rot;
+    if (this.anim) {
+      const a = this.anim, el = now - a.start - a.wait, run = a.dur - a.wait - a.wind; // до старта (отсчёт, искра) el < 0, колесо стоит
+      if (el < a.wind) {
+        const u = Math.max(0, el / a.wind);
+        this.rot = a.from - a.back * (1 - (1 - u) * (1 - u)); // плавно оттягивается назад и замирает
+      } else {
+        const t = Math.min(1, Math.max(0, (el - a.wind) / run));
+        this.rot = a.from - a.back + (a.to - a.from + a.back) * Wheel.ease(t, a.k, a.wait / run); // разгон длится столько же, сколько пауза
+        if (t >= 1) { this.anim = null; this.mood = null; this.rot %= 1; this.restLabels(); a.done?.(); }
+      }
+    }
+    this.speed = this.anim && dt > 0 ? Math.abs(this.rot - prevRot) / dt : 0;
+  }
+
+  // под стрелкой другой фильм: щелчок на ходу и название
+  notice() {
+    const idx = this.currentIndex();
+    const id = this.items[idx]?.id ?? null;
+    if (id !== this.curId) {
+      const prev = this.curId;
+      this.curId = id;
+      if (prev !== null && this.anim) this.onTick();
+      this.onCurrent(this.items[idx] || null);
+    }
+    return idx;
   }
 
   frame(now) {
@@ -208,19 +238,7 @@ class Wheel {
     this.items = this.items.filter(i => i.target > 0 || i.w > 0.002);
     if (this.items.length !== before) this.dirty = true;
 
-    const prevRot = this.rot;
-    if (this.anim) {
-      const a = this.anim, el = now - a.start; // до старта (отсчёт) el < 0, колесо стоит
-      if (el < a.wind) {
-        const u = Math.max(0, el / a.wind);
-        this.rot = a.from - a.back * (1 - (1 - u) * (1 - u)); // плавно оттягивается назад и замирает
-      } else {
-        const t = Math.min(1, Math.max(0, (el - a.wind) / (a.dur - a.wind)));
-        this.rot = a.from - a.back + (a.to - a.from + a.back) * Wheel.ease(t, a.k);
-        if (t >= 1) { this.anim = null; this.mood = null; this.rot %= 1; this.restLabels(); a.done?.(); }
-      }
-    } else if (this.idleSpeed) this.rot += this.idleSpeed * dt;
-    this.speed = this.anim && dt > 0 ? Math.abs(this.rot - prevRot) / dt : 0;
+    this.turn(now, dt);
 
     // кэш собираем до подсчёта фильма под стрелкой: оба по одним весам (см. wAt)
     if (this.dirty) {
@@ -233,18 +251,11 @@ class Wheel {
       if (byTween && this.stepMode) this.stepCost = this.stepCost ? this.stepCost * 0.7 + ms * 0.3 : ms;
       this.builtAt = now; this.dirty = false; this.stale = true;
     }
-    const idx = this.currentIndex();
-    const id = this.items[idx]?.id ?? null;
-    if (id !== this.curId) {
-      const prev = this.curId;
-      this.curId = id;
-      if (prev !== null && this.anim) this.onTick();
-      this.onCurrent(this.items[idx] || null);
-    }
+    const idx = this.notice();
 
     // в покое кадр не меняется: перерисовываем, только когда колесо крутится, сектор приподнят после остановки
     // или что-то поменялось (угол, сектор под стрелкой, цвет, размер, секторы)
-    const sig = `${this.rot}|${idx}|${this.tint}|${this.cv.width}`;
+    const sig = `${this.rot}|${idx}|${this.cv.width}`;
     if (this.anim || this.stale || sig !== this.sig || (this.landAt && now - this.landAt < 1000)) {
       this.sig = sig; this.stale = false;
       this.draw(now, idx);
@@ -309,7 +320,7 @@ class Wheel {
     const S = this.cv.width;
     const c = S / 2;
     const R = c * 0.9;
-    return { S, c, R, hub: R * (this.hubButton ? 0.27 : 0.2) };
+    return { S, c, R, hub: R * 0.2 };
   }
 
   buildCache() {
@@ -333,7 +344,7 @@ class Wheel {
     shadePlain.addColorStop(1, 'rgba(255,255,255,.04)');
     const textW = (text, fs) => {
       let w = this.textW.get(text);
-      if (w === undefined) { const f = g.font; g.font = '700 100px Carlito, sans-serif'; w = g.measureText(text).width; g.font = f; this.textW.set(text, w); }
+      if (w === undefined) { const f = g.font; g.font = '700 100px Manrope, sans-serif'; w = g.measureText(text).width; g.font = f; this.textW.set(text, w); }
       return w * fs / 100;
     };
     let acc = 0;
@@ -367,7 +378,7 @@ class Wheel {
       } else {
         g.fillStyle = shadePlain; g.fillRect(0, 0, S, S);
       }
-      if (it.dying) { g.fillStyle = 'rgba(255, 60, 90, .5)'; g.fillRect(0, 0, S, S); }
+      if (it.dying) { g.fillStyle = 'rgba(12, 11, 10, .72)'; g.fillRect(0, 0, S, S); } // выбывший темнеет
       // кромка по ободу цветом автора (его цвет ника из профиля): видно, чьи фильмы на колесе
       if (it.color && !busy) {
         g.beginPath(); g.arc(c, c, R - S / 160, a0, a1);
@@ -375,9 +386,9 @@ class Wheel {
       }
       g.restore();
 
-      // разделитель
+      // просвет между секторами
       g.save();
-      g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = Math.max(1, S / 500);
+      g.strokeStyle = this.colors.bg; g.lineWidth = Math.max(1.5, S / 320);
       g.beginPath(); g.moveTo(c, c); g.lineTo(c + Math.cos(a0) * R, c + Math.sin(a0) * R); g.stroke();
       g.restore();
 
@@ -392,7 +403,7 @@ class Wheel {
       g.translate(c, c); g.rotate(mid);
       const flip = Math.cos(mid + lr) < -0.01;
       if (flip) g.rotate(Math.PI);
-      g.font = `700 ${fs}px Carlito, sans-serif`;
+      g.font = `700 ${fs}px Manrope, sans-serif`;
       g.fillStyle = '#fff';
       g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = fs * 0.5;
       g.textBaseline = 'middle';
@@ -403,7 +414,7 @@ class Wheel {
       const tw = textW(text, fs);
       if (tw > maxW) {
         const f2 = fs * maxW / tw;
-        if (f2 >= fs * 0.75 && f2 / dpr >= 10.5 && f2 >= 9) g.font = `700 ${f2}px Carlito, sans-serif`;
+        if (f2 >= fs * 0.75 && f2 / dpr >= 10.5 && f2 >= 9) g.font = `700 ${f2}px Manrope, sans-serif`;
         else if (img?.ok) { g.restore(); return; }
         else {
           while (text.length > 1 && textW(text + '…', fs) > maxW) text = text.slice(0, -1);
@@ -421,14 +432,9 @@ class Wheel {
     const x = this.ctx;
     x.clearRect(0, 0, S, S);
 
-    // обод с лампочками
-    x.save();
+    // обод
     x.beginPath(); x.arc(c, c, c * 0.995, 0, Math.PI * 2);
-    const rim = x.createLinearGradient(0, 0, 0, S);
-    rim.addColorStop(0, this.colors.rimA); rim.addColorStop(1, this.colors.rimB);
-    x.fillStyle = rim; x.fill();
-    x.lineWidth = Math.max(1, S / 400); x.strokeStyle = 'rgba(255,255,255,.12)'; x.stroke();
-    x.restore();
+    x.fillStyle = this.colors.bg2; x.fill();
 
     const total = this.total;
     if (!total) {
@@ -457,8 +463,8 @@ class Wheel {
         }
         x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R, a0, a1); x.closePath();
         x.fillStyle = `rgba(255,255,255,${(0.07 + lift * 0.1).toFixed(3)})`; x.fill();
-        // подсветка — цветом автора фильма, если он его выбрал, иначе цветом постера (tint из app.js) или акцентом темы
-        const hc = this.items[idx].color || this.tint || this.colors.accent;
+        // подсветка — цветом автора фильма, если он его выбрал, иначе акцентом темы
+        const hc = this.items[idx].color || this.colors.accent;
         x.beginPath(); x.arc(0, 0, R - S / 300, a0, a1);
         x.strokeStyle = hc; x.lineWidth = S / 120;
         x.shadowColor = hc; x.shadowBlur = S / 40; x.stroke();
@@ -466,57 +472,34 @@ class Wheel {
       x.restore();
     }
 
-    // кольцо по краю колеса
-    x.beginPath(); x.arc(c, c, R, 0, Math.PI * 2);
-    x.lineWidth = S / 160; x.strokeStyle = 'rgba(0,0,0,.55)'; x.stroke();
-
-    // лампочки: в покое ровные и тусклые, при прокруте бегут; в финале на доползании горят все и дышат.
-    // Если играет музыка прокрута, на каждой сильной доле (fx.js) вспыхивают все
-    // на загруженном колесе лампы только на прокруте: в покое обод спокойный
-    if (!this.busy || this.anim) {
+    // лампочки на ободе: только на прокруте, бегут; в финале на доползании горят все и дышат
+    if (this.anim) {
       const n = 36;
       const lr = (c * 0.995 + R) / 2;
       const chase = Math.floor(now / 1000 * 14);
-      const fx = window.Fx;
-      const flash = this.anim && fx && !this.calm ? Math.max(0, 1 - (now - fx.beatAt) / 220) : 0;
-      const crawl = this.anim && this.mood === 'final' && this.speed < 0.6;
+      const crawl = this.mood === 'final' && this.speed < 0.6;
       const breath = 0.5 + 0.5 * Math.sin(now / 1000 * 7.4);
       // горящие и тусклые лампы — двумя заливками: размытие тени считается один раз на все горящие, а не на каждую
       const lit = new Path2D(), dim = new Path2D(), lr0 = S / 170;
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2, lx = c + Math.cos(a) * lr, ly = c + Math.sin(a) * lr;
-        const p = crawl || (this.anim && ((chase + i) % 3 === 0 || flash > 0.4)) ? lit : dim;
+        const p = crawl || (chase + i) % 3 === 0 ? lit : dim;
         p.moveTo(lx + lr0, ly); p.arc(lx, ly, lr0, 0, Math.PI * 2);
       }
       x.fillStyle = 'rgba(255,255,255,.16)'; x.fill(dim);
       x.fillStyle = this.colors.light;
-      x.shadowColor = this.tint || this.colors.accent; x.shadowBlur = S / (crawl ? 40 + breath * 60 : 50 - flash * 25);
+      x.shadowColor = this.colors.accent; x.shadowBlur = S / (crawl ? 40 + breath * 60 : 50);
       x.fill(lit);
       x.shadowBlur = 0;
     }
 
-    if (this.hubButton) return;
-
-    // центр
-    const hg = x.createRadialGradient(c, c - hub * 0.4, hub * 0.1, c, c, hub);
-    hg.addColorStop(0, this.colors.bg2); hg.addColorStop(1, this.colors.bg);
-    x.beginPath(); x.arc(c, c, hub, 0, Math.PI * 2);
-    x.fillStyle = hg; x.fill();
-    x.lineWidth = S / 220; x.strokeStyle = 'rgba(255,255,255,.14)'; x.stroke();
-    const count = this.items.filter(i => i.target > 0).length;
-    if (count) {
-      x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.font = `800 ${hub * 0.72}px Carlito, sans-serif`;
-      const tg = x.createLinearGradient(0, c - hub * 0.4, 0, c + hub * 0.2);
-      tg.addColorStop(0, this.colors.ink); tg.addColorStop(1, this.colors.accentL);
-      x.fillStyle = tg;
-      x.shadowColor = this.colors.accent; x.shadowBlur = S / 50;
-      x.fillText(String(count), c, c - hub * 0.12);
-      x.shadowBlur = 0;
-      x.font = `600 ${hub * 0.2}px Carlito, sans-serif`;
-      x.fillStyle = this.colors.muted;
-      x.fillText(plural(count, 'фильм', 'фильма', 'фильмов'), c, c + hub * 0.42);
-    }
+    // середина — лампа, как на объёмной сцене: в покое тлеет, на прокруте горит
+    x.beginPath(); x.arc(c, c, hub * 1.12, 0, Math.PI * 2); x.fillStyle = this.colors.bg; x.fill();
+    const hg = x.createRadialGradient(c, c, 0, c, c, hub);
+    hg.addColorStop(0, this.anim ? '#FFF6E2' : this.colors.accent); hg.addColorStop(1, `color-mix(in srgb, ${this.colors.accent} ${this.anim ? 100 : 45}%, #000)`);
+    x.beginPath(); x.arc(c, c, hub * 0.9, 0, Math.PI * 2);
+    x.shadowColor = this.colors.accent; x.shadowBlur = S / (this.anim ? 12 : 40);
+    x.fillStyle = hg; x.fill(); x.shadowBlur = 0;
   }
 }
 

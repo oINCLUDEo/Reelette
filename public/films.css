@@ -1,0 +1,288 @@
+/* Фильмы (films.js): кнопка справа снизу, панель, карточка фильма, выдача поиска, «Списком», трейлер.
+   Селектор начинается со своей области (#filmsPanel, .fc, #filmModal…): короткие имена .r .film .note заняты старыми режимами. */
+
+/* ---------- постер: один узел на фильм, переезжает из стопки в строку и в карточку ---------- */
+.pic { position: relative; display: grid; place-items: center; width: 36px; height: 54px; flex: none; border-radius: 6px; background: var(--c, var(--s3)) center/cover; font: 800 15px/1 var(--font-big); color: var(--tx); }
+.num { margin-left: .35em; font: 600 .75em/1 var(--font); letter-spacing: 0; color: var(--tx2); font-variant-numeric: tabular-nums; }
+
+/* ---------- кнопка «Фильмы 34 / +»: из неё вырастает панель ---------- */
+#filmsLabel { display: inline-block; font: 800 17px/24px var(--font-big); letter-spacing: -.035em; }
+
+/* ---------- панель ---------- */
+#filmsPanel { position: fixed; z-index: var(--z-panel); right: 16px; top: 16px; bottom: 16px; width: 400px; padding: 12px 12px 0; display: flex; flex-direction: column; border-radius: var(--r); background: var(--s2); clip-path: var(--from, inset(100% 0 0 100% round 28px)); pointer-events: none; outline: 0; transition: clip-path var(--move-t) var(--move), background-color .3s, opacity .5s; }
+#filmsPanel.open { background: var(--s1); clip-path: inset(0 round var(--r)); pointer-events: auto; }
+/* всё, кроме заголовка, плюса и поля, проявляется следом */
+#filmsPanel :is([data-lp="history"], #filmsClose, .mine, .shelf-in, .find input, #addBtn) { opacity: 0; transition: opacity .12s; }
+#filmsPanel.open :is([data-lp="history"], #filmsClose, .mine, .shelf-in, .find input, #addBtn) { opacity: 1; transition: opacity .28s .18s; }
+#sheetScrim, .grab { display: none; }
+.fp-head { position: relative; z-index: 4; display: flex; align-items: center; justify-content: space-between; height: 48px; padding-left: 12px; }
+#lpTabs { display: flex; gap: 20px; }
+#lpTabs button { height: 48px; font: 800 20px/48px var(--font-big); letter-spacing: -.035em; white-space: nowrap; color: var(--tx3); transition: color .2s, opacity .3s; }
+#lpTabs button.on { color: var(--tx); }
+#filmsClose { background: none; }
+.lp-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+@media (hover: hover) { #lpTabs button:hover { color: var(--tx); } #filmsClose:hover { background: var(--s2); } }
+
+/* свои голоса и своя ставка: подпись слева, сердечки — над колонкой сердечек списка */
+#filmsPanel .mine { padding: 4px 12px; color: var(--tx2); font-size: 13px; }
+#filmsPanel .mine > * { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 32px; border-radius: 8px; }
+#filmsPanel .mine > :has(#myBet[hidden]) { display: none; }
+#myVotes > :last-child { display: flex; gap: 4px; }
+#myVotes i { display: grid; color: var(--s3); transition: color .2s; }
+#myVotes svg { fill: currentColor; }
+#myVotes .on:not(.landing) { color: var(--lamp); }
+/* бонусный голос — сердечко с плюсом */
+#myVotes .bn { position: relative; }
+#myVotes .bn::after { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -5px 0 0 -4px; background: linear-gradient(var(--s1), var(--s1)) center/2px 8px no-repeat, linear-gradient(var(--s1), var(--s1)) center/8px 2px no-repeat; }
+#myBet { min-width: 0; min-height: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ---------- поле и выдача: одна поверхность, выдача растёт вниз ---------- */
+.find { position: relative; z-index: 3; display: flex; align-items: center; margin-top: 8px; padding: 0 4px 0 16px; border-radius: 20px; background: var(--s2); transition: border-radius .2s; }
+.find svg { flex: none; }
+.find input { flex: 1; min-width: 0; height: 48px; padding: 0 0 0 12px; border: 0; background: none; outline: 0; text-overflow: ellipsis; }
+.find:has(input:focus-visible):not(.wide) { box-shadow: 0 0 0 2px var(--tx3); }
+.find.wide { border-radius: 20px 20px 0 0; }
+#addBtn { background: none; padding: 0 12px; color: var(--tx2); font-weight: 500; }
+#addBtn:disabled, .find input:not(:placeholder-shown) ~ #addBtn { display: none; }
+#quickResults { position: absolute; left: 0; right: 0; top: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px 8px; border-radius: 0 0 20px 20px; background: var(--s2); box-shadow: 0 32px 48px rgba(0, 0, 0, .4); clip-path: inset(0 0 100%); transition: clip-path .2s cubic-bezier(.2, .8, .2, 1); scrollbar-width: thin; scrollbar-color: var(--s3) transparent; }
+.wide #quickResults { clip-path: inset(0 -60px -90px); transition-duration: .3s; }
+#quickResults .note { padding: 12px; }
+.res { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 4px 12px 4px 8px; border-radius: 14px; text-align: left; }
+.res-t { flex: 1; min-width: 0; display: grid; }
+.res-t > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.res-t b { font-weight: 600; }
+.res-t span { color: var(--tx2); font-size: 13px; }
+.res em { display: flex; align-items: center; gap: 6px; flex: none; font-style: normal; font-size: 13px; color: var(--tx2); }
+.res em svg { width: 16px; height: 16px; }
+.res:focus-visible { outline-offset: -2px; }
+@media (hover: hover) { .res:hover { background: var(--s3); } }
+
+/* ---------- список ---------- */
+.shelf-in { position: relative; flex: 1; min-height: 0; margin-top: 4px; }
+.shade { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+:is(.film-list, .history-list) { position: absolute; inset: 0; padding-bottom: 12px; overflow: hidden auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: none; }
+#filmsPanel .note { color: var(--tx2); font-size: 13px; }
+#filmsPanel :is(.history-list > .note, #filmEmpty) { padding: 16px 12px; font-size: 15px; }
+#filmEmpty { position: absolute; inset: 0; }
+.film-group { position: relative; }
+/* строка непрозрачная: пока соседи едут, они закрывают то, что под ними */
+#filmsPanel .r { position: relative; display: grid; grid-template: 1fr 1fr / 40px minmax(0, 1fr) auto auto; align-items: center; column-gap: 12px; height: 64px; padding: 0 12px; background: var(--s1); cursor: pointer; }
+@media (hover: hover) { #filmsPanel .r:not(.open):hover { background: #282724; border-radius: var(--r-row); } }
+#filmsPanel .r .l1 { grid-area: 1 / 2; align-self: end; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; text-align: left; }
+#filmsPanel .r .l2 { grid-area: 2 / 2; align-self: start; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx2); font-size: 13px; }
+#filmsPanel .n1 { grid-area: 1 / 4 / 3; min-width: 44px; text-align: right; color: var(--tx2); font-variant-numeric: tabular-nums; }
+
+/* человек */
+#filmsPanel .group-head { position: sticky; top: 0; z-index: 2; }
+#filmsPanel .group-head .l1 { font-size: 17px; font-weight: 700; }
+#filmsPanel .ld { grid-area: 1 / 1 / 3; border-radius: 50%; }
+#filmsPanel .ld .ava { width: 40px; height: 40px; }
+#filmsPanel .group-head .n1 { color: var(--tx); font-weight: 600; }
+#filmsPanel .n2 { grid-area: 2 / 4; align-self: start; justify-self: end; }
+#filmsPanel .group-head:has(.n2:not(:empty)) .n1 { grid-area: 1 / 4; align-self: end; }
+#filmsPanel .mod-chip { font-size: 13px; font-weight: 600; color: var(--tx2); }
+#filmsPanel .mod-chip.down { color: var(--bad); }
+#filmsPanel :is(.stack, .own) { grid-area: 1 / 3 / 3; display: flex; justify-content: flex-end; }
+#filmsPanel .own .bt { min-height: 36px; padding: 0 12px; background: none; color: var(--tx2); font-size: 13px; }
+@media (hover: hover) { #filmsPanel .own .bt:hover { background: var(--s3); color: var(--tx); } }
+#filmsPanel .stack .pic { width: 26px; height: 39px; border-radius: 4px; font-size: 13px; box-shadow: 0 0 0 2px var(--s1); }
+#filmsPanel .stack .pic + .pic { margin-left: -9px; }
+#filmsPanel .closed .g-body, #filmsPanel .film-group.folded { display: none; }
+#filmsPanel .g-body { position: relative; padding-bottom: 8px; }
+/* не участвуют */
+#filmsPanel .off-fold { grid-template-columns: minmax(0, 1fr) auto; height: 56px; }
+#filmsPanel .off-fold .l1 { grid-area: 1 / 1 / 3; align-self: center; color: var(--tx2); }
+#filmsPanel .off-fold .stack { grid-area: 1 / 2 / 3; }
+#filmsPanel .off-fold .ava { width: 28px; height: 28px; font-size: 13px; box-shadow: 0 0 0 2px var(--s1); }
+#filmsPanel .off-fold .ava + .ava { margin-left: -8px; }
+#filmsPanel .off-fold[aria-expanded="false"] .stack, #filmsPanel .off :is(.ld, .stack, .po) { filter: grayscale(1); opacity: .55; }
+#filmsPanel .off .l1 { color: var(--tx2); }
+#filmsPanel .off .group-head .n1, #filmsPanel .off-fold[aria-expanded="true"] .stack { display: none; }
+#filmsPanel .off .own { grid-column: 4; }
+
+/* фильм */
+#filmsPanel :is(.film, .hist) { padding-right: 0; grid-template-columns: 40px minmax(0, 1fr) auto auto; }
+#filmsPanel .film .n1 { grid-column: 3; }
+#filmsPanel .film.hot .n1 { color: var(--lamp); font-weight: 700; }
+#filmsPanel .po { grid-area: 1 / 1 / 3; display: grid; place-items: center; width: 40px; height: 54px; }
+#filmsPanel .ac { grid-area: 1 / 4 / 3; position: relative; z-index: 1; }
+#filmsPanel :is(.film, .hist) .l1::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-row); } /* нажать можно на всю строку */
+#filmsPanel .r .l1:focus-visible { outline: 0; }
+#filmsPanel .r .l1:focus-visible::after { outline: 2px solid var(--tx); outline-offset: -2px; }
+#filmsPanel .vt { position: relative; width: 44px; height: 64px; display: grid; place-items: center; margin-left: -4px; color: var(--tx2); transition: scale .16s; }
+#filmsPanel .vt:active { scale: .9; }
+#filmsPanel .vt b { position: absolute; right: 36px; font: 600 13px/1 var(--font); font-variant-numeric: tabular-nums; }
+#filmsPanel .film .n1 { margin-right: 12px; } /* место под число голосов есть всегда: проценты стоят в одну колонку */
+@media (hover: hover) { #filmsPanel .vt:hover { color: var(--tx); } }
+:is(#filmsPanel .vt.me, .fc [data-vote-film][aria-pressed="true"]):not(.landing) { color: var(--lamp); }
+:is(#filmsPanel .vt.me, .fc [data-vote-film][aria-pressed="true"]):not(.landing) svg { fill: currentColor; }
+#filmsPanel .out:not(.open) .pic { opacity: .4; }
+#filmsPanel .out:not(.open) .l1 { color: var(--tx2); }
+#filmsPanel :is(.film, .hist) .n1:empty { display: none; }
+#filmsPanel .out:not(.open) .ac { visibility: hidden; }
+/* выпавший */
+#filmsPanel .hist .n1 { padding-right: 12px; color: var(--tx); font-weight: 700; }
+#filmsPanel .hist:not(.open) .n1:empty { display: block; } /* «Оценить» тоже стоит в одну колонку */
+#filmsPanel .hist .ac { grid-column: 3; }
+#filmsPanel .hist .ac .bt { min-height: 36px; padding: 0 14px; }
+
+/* ---------- раскрытый фильм ---------- */
+#filmsPanel .r.open { height: auto; grid-template: auto 1fr / 112px minmax(0, 1fr); column-gap: 16px; margin: 4px 0; padding: 12px; border-radius: var(--r-row); background: var(--s2); cursor: default; }
+#filmsPanel .open .po { width: 112px; height: 168px; align-self: start; }
+#filmsPanel .open .pic { width: 112px; height: 168px; border-radius: 12px; font-size: 44px; }
+#filmsPanel .open .l1 { grid-area: 1 / 2; align-self: start; padding-top: 2px; overflow: visible; white-space: normal; overflow-wrap: anywhere; font: 800 20px/24px var(--font-big); letter-spacing: -.035em; text-wrap: balance; cursor: pointer; }
+#filmsPanel .open .l1::after { bottom: auto; height: 188px; }
+#filmsPanel .open :is(.l2, .n1, .ac) { display: none; }
+#filmsPanel .open .fc-top { grid-area: 2 / 2; align-self: stretch; margin-top: 4px; }
+#filmsPanel .open .fc-bot { grid-column: 1 / -1; margin-top: 12px; }
+
+/* части карточки: в строке, в «Выпадало» и у постера с кольца */
+.fc { position: relative; pointer-events: none; color: var(--tx2); font-size: 13px; line-height: 18px; }
+.fc :is(button, a, input) { pointer-events: auto; }
+.fc :is(p, div, span, b, button):empty { display: none; }
+.fc-top { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.fc-by { margin: 4px 0; }
+.fc .who { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 28px; font-weight: 600; font-size: 13px; color: var(--tx); }
+.fc .who .ava { width: 24px; height: 24px; font-size: 13px; }
+.fc .who::after { content: ""; position: absolute; inset: -8px 0; } /* нажать легче, чем видно */
+.fc-fans button { font-weight: 600; color: var(--tx); }
+.fc-num { margin-top: auto; display: flex; align-items: baseline; gap: 8px; }
+.fc-num b { font: 800 var(--t28)/32px var(--font-big); letter-spacing: -.035em; color: var(--tx); font-variant-numeric: tabular-nums; }
+.fc-bot { display: grid; gap: 8px; }
+.fc-over { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; text-align: left; margin-bottom: 4px; }
+.fc-over.all { display: block; }
+.fc-acts { display: flex; gap: 8px; }
+.fc .bt { min-height: 48px; background: var(--s3); font-size: 15px; border-radius: 24px; }
+.fc-go { flex: 1; display: flex; gap: 8px; }
+.fc [data-watch] { flex: 1; background: var(--tx); color: var(--deep); }
+.fc [data-vote-film] { min-width: 64px; font-variant-numeric: tabular-nums; }
+.fc-bet { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.fc-bet span { flex: 1; font-size: 15px; white-space: nowrap; }
+.fc-bet button { flex: 0 1 44px; min-width: 40px; height: 40px; border-radius: 20px; background: var(--s3); font-size: 15px; font-weight: 600; color: var(--tx); }
+.fc-bet button:disabled:not(.on) { opacity: .35; }
+.fc-bet button.on { background: var(--lamp); color: var(--on-lamp); }
+.fc-own { display: flex; align-items: center; gap: 20px; margin-bottom: -4px; }
+.fc-own:not(:has(> :not([hidden]))) { display: none; }
+.fc-own button { min-height: 40px; font-weight: 600; }
+.fc-more { display: flex; gap: 20px; }
+#filmsPanel .fc-more .bt { min-height: 40px; padding: 0; background: none; font-size: 13px; color: inherit; }
+.fc-w { display: flex; align-items: center; margin: 0 -10px 0 auto; }
+.fc-w b { min-width: 24px; text-align: center; color: var(--tx); font-variant-numeric: tabular-nums; }
+.fc-w button { width: 40px; display: grid; place-items: center; color: var(--tx); }
+.fc-w svg { width: 16px; height: 16px; }
+@media (hover: hover) { .fc .bt:hover { background: var(--s4); } .fc [data-watch]:hover { background: #FFF; } .fc-bet button:hover:not(:disabled, .on) { background: var(--s4); } .fc-own button:hover, .fc [data-person]:hover, #filmsPanel .fc-more .bt:hover { color: var(--tx); } }
+/* оценка */
+#filmsPanel .rate-scale { display: flex; gap: 2px; }
+#filmsPanel .rate-scale button { flex: 1; height: 44px; border-radius: 12px; background: var(--s3); font-size: 15px; font-weight: 600; color: var(--tx); font-variant-numeric: tabular-nums; }
+#filmsPanel .rate-scale button.on { background: var(--lamp); color: var(--on-lamp); }
+#filmsPanel .rate-list { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 8px 0 4px; }
+#filmsPanel .rater { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 15px; color: var(--tx); font-variant-numeric: tabular-nums; }
+#filmsPanel .rater .ava { width: 28px; height: 28px; font-size: 13px; }
+#filmsPanel .rate-list .m { display: none; } /* средняя уже крупно сверху */
+#filmsPanel .rate-clear { min-height: 32px; margin-left: auto; color: var(--tx2); }
+.fc-own .sure { color: var(--tx); }
+
+/* ---------- летит поверх страницы ---------- */
+.fly-heart, .fly-pic { position: fixed; z-index: var(--z-toss); pointer-events: none; }
+.fly-heart { color: var(--lamp); }
+.fly-heart svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.fly-pic { object-fit: cover; border-radius: 4.5%/3%; }
+
+/* ---------- карточка у кольца: без плашки, постер стоит в том же зале ---------- */
+#filmModal { opacity: 1; background: none; }
+#filmModal::before { content: ""; position: fixed; inset: 0; background: linear-gradient(color-mix(in srgb, var(--hall) 80%, transparent) 40%, var(--hall) 70%); /* книзу гуще: метка и кромка не спорят с кнопками */ opacity: 0; transition: opacity .35s; }
+#filmModal.open::before { opacity: 1; }
+#filmModal:not(.open), #filmModal:not(.open) :not(.fd-pic) { pointer-events: none; }
+#filmModal .fd-pic { pointer-events: auto; } /* постер, который возвращается, можно поймать */
+#filmModal:not(.open) .fd-pic { box-shadow: none; }
+#filmModal .dlg-card { --pw: min(clamp(280px, 22vw, 460px), 42dvh); width: min(var(--pw) + max(560px, 30vw), 100%); padding: 0; background: none; transform: none; }
+#filmModal .dlg-x { z-index: 1; right: 0; top: 0; } /* над названием: его строка идёт во всю колонку */
+/* размеры — от строки (em): на больших экранах растут вместе с ней */
+#filmDetail { font-size: clamp(15px, .8vw, 20px); display: grid; grid-template: auto 1fr auto / var(--pw) minmax(0, 1fr); column-gap: 56px; align-items: start; }
+.fd-pic { position: relative; grid-row: 1 / 4; width: 100%; aspect-ratio: 2 / 3; border-radius: 4.5%/3%; object-fit: cover; background: var(--c, var(--s3)); cursor: pointer; box-shadow: 0 32px 80px rgba(0, 0, 0, .55); transition: box-shadow .4s; }
+div.fd-pic { padding: 9%; overflow: hidden; overflow-wrap: anywhere; text-align: left; font: 800 calc(var(--pw) * .086)/1.05 var(--font-big); background: linear-gradient(rgba(255, 255, 255, .1), rgba(0, 0, 0, .28)), var(--c); }
+.fd-pic.with-img { padding: 0; overflow: visible; }
+.fd-pic img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+#filmDetail h2 { overflow-wrap: anywhere; padding-right: 56px; font-size: var(--t44); line-height: 1.05; }
+#filmDetail > :not(.fd-pic), #filmModal .dlg-x { opacity: 0; translate: 0 12px; transition: opacity .16s, translate .16s; }
+#filmModal.open :is(#filmDetail > :not(.fd-pic), .dlg-x) { opacity: 1; translate: 0 0; transition: opacity .35s .12s, translate var(--ui-t) .12s var(--ui); }
+#filmDetail .fc { font-size: 1em; line-height: 1.47; }
+#filmDetail .fc-top { margin-top: 16px; gap: 6px; }
+#filmDetail :is(.fc-orig, .fc-facts) { font-size: 1.133em; line-height: 1.41; }
+#filmDetail :is(.who, .bt, .fc-bet > *) { font-size: 1em; }
+#filmDetail .who .ava { width: 1.846em; height: 1.846em; font-size: .867em; }
+#filmDetail .bt svg { width: 1.333em; height: 1.333em; }
+#filmDetail .fc-by { margin: 8px 0 0; }
+#filmDetail .fc-num { margin-top: 12px; }
+#filmDetail .fc-bot { display: flex; flex-wrap: wrap; align-items: center; margin-top: 24px; gap: 8px; }
+#filmDetail .fc-bot > * { flex: 1 0 100%; }
+#filmDetail .fc-acts { display: contents; }
+#filmDetail .fc-bot .bt { flex: none; min-height: 3.2em; padding: 0 1.333em; border-radius: 1.6em; }
+#filmDetail .fc-bot .fc-go { flex: none; }
+#filmDetail .fc-go .bt { min-width: 11.2em; }
+#filmDetail .fc-bet { margin-top: 8px; gap: 8px; }
+#filmDetail .fc-bet span { flex: none; margin-right: 16px; }
+#filmDetail .fc-bet button { min-width: 3.6em; height: 2.667em; border-radius: 1.333em; }
+#filmDetail .fc-bet button:not(.on) { background: var(--s2); }
+#filmDetail .fc-over { -webkit-line-clamp: 5; }
+#filmDetail .fc .bt { background: var(--s2); }
+#filmDetail .fc [data-watch] { background: var(--tx); }
+@media (hover: hover) { #filmDetail :is(.fc .bt:not([data-watch]), .fc-bet button:not(.on, :disabled)):hover { background: var(--s3); } #filmDetail .fc [data-watch]:hover { background: #FFF; } }
+#filmDetail .fc-own { gap: 40px; }
+#filmDetail .fc-w { margin: 0; }
+body.film-on :is(.under, .capsule, .shelf, .corner, #filmsPanel) { opacity: 0; transition: opacity .2s; }
+
+/* ---------- трейлер ---------- */
+#trailerModal { z-index: var(--z-top); background: color-mix(in srgb, var(--deep) 88%, transparent); } /* открывается поверх карточки и победителя */
+#trailerModal .dlg-card { width: min(1120px, 100%, calc((100dvh - 176px) * 16 / 9)); padding: 0; gap: 12px; background: none; justify-items: start; }
+#trailerModal .dlg-x { position: static; justify-self: end; background: var(--s2); }
+#trailerFrame { width: 100%; aspect-ratio: 16 / 9; border-radius: var(--r-row); overflow: hidden; background: #000; }
+#trailerFrame iframe { width: 100%; height: 100%; border: 0; display: block; }
+
+/* ---------- «Списком» ---------- */
+#bulkEdit, #bulkReview { display: grid; gap: 16px; }
+#bulkInput { min-height: 240px; line-height: 24px; }
+#bulkEdit .bt, #bulkAdd { min-height: 48px; }
+#bulkRows { max-height: 50dvh; margin: 0 -12px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--s3) transparent; }
+.bulk-line, .bulk-alt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 0 12px; border-radius: var(--r-row); text-align: left; }
+.bulk-row.skip .bulk-line > :not(.bt) { opacity: .45; }
+.bulk-row [data-toggle] { background: none; color: var(--tx2); padding: 0 12px; margin-right: -12px; }
+.bulk-opts { display: grid; gap: 4px; margin: 0 12px 12px; padding: 4px; border-radius: 20px; background: var(--s2); }
+.bulk-alt.on { background: var(--s3); }
+.bulk-more { display: flex; gap: 4px; }
+.bulk-more .bt { flex: 1; background: var(--s3); min-height: 48px; border-radius: var(--r-row); }
+.bulk-more .fld { flex: 1; min-width: 0; background: var(--s3); }
+.bulk-more .fld + .bt { flex: none; }
+.bulk-more .bt.on { background: var(--tx); color: var(--deep); }
+
+/* ---------- телефон: панель — лист снизу, уходит вниз за пальцем ---------- */
+@media (max-width: 767px) {
+  #sheetScrim { display: block; position: fixed; inset: 0; z-index: 45; width: 100%; background: rgba(0, 0, 0, .6); }
+  #filmsPanel { left: 0; right: 0; top: 68px; bottom: 0; width: auto; padding-top: 20px; border-radius: var(--r) var(--r) 0 0; background: var(--s1); clip-path: none; transform: translateY(100%); transition: transform var(--move-t) var(--move), translate .3s, opacity .5s; }
+  #filmsPanel.open { clip-path: none; transform: none; }
+  #filmsPanel :is([data-lp="history"], #filmsClose, .mine, .shelf-in, .find input, #addBtn) { opacity: 1; }
+  .grab { display: block; position: absolute; left: 50%; top: 8px; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--s3); }
+  .find input { font-size: 16px; } /* меньше — iOS приближает страницу */
+  .find input::placeholder { font-size: 15px; }
+  #filmsPanel .own .bt, #filmsPanel .hist .ac .bt, .fc-bet button, .fc-own button, .fc-more .bt { min-height: 44px !important; }
+  #filmModal { padding: 0; place-items: start stretch; }
+  #filmModal .dlg-card { --pw: min(200px, 26dvh); width: 100%; min-height: 100dvh; align-content: end; padding: 56px 20px 24px; }
+  #filmDetail { grid-template: none / minmax(0, 1fr); justify-items: center; text-align: center; }
+  .fd-pic { grid-row: auto; width: var(--pw); }
+  #filmDetail h2 { margin-top: 24px; padding: 0; font-size: var(--t28); line-height: 1.12; }
+  #filmDetail .fc-top { align-items: center; margin-top: 8px; }
+  #filmDetail .fc-bot { width: 100%; }
+  #filmDetail .fc-bot .fc-acts { display: flex; }
+  #filmDetail .fc-bot :is(.fc-go, [data-watch], a, [data-trailer]) { flex: 1; }
+  #filmDetail .fc-bet { gap: 6px; }
+  #filmDetail .fc-bet span { flex: 1; margin: 0; text-align: left; }
+  #filmDetail .fc-bet button { min-width: 40px; border-radius: 22px; }
+  #filmDetail .fc-own { justify-content: space-between; }
+  #filmModal .dlg-x { position: fixed; right: 12px; top: 12px; background: var(--s2); }
+  #filmModal::before { background: color-mix(in srgb, var(--hall) 92%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #filmsPanel { clip-path: none; transform: none; }
+  #filmsPanel.open { animation: rmIn .16s; }
+  @keyframes rmIn { from { opacity: 0; } }
+}
