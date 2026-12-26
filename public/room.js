@@ -245,8 +245,6 @@ async function voteFilm(id) {
   try { await api(`/rooms/${roomId}/films/${id}/vote`, { method: 'POST', body: { cid: me.cid, by: me.name } }); }
   catch (e) { toast(e.message, true); }
 }
-// кто добавил фильм: id Discord-пользователя или гостя; у старых фильмов только имя
-const personOf = f => (f.addedById ? (/^\d+$/.test(f.addedById) ? 'd' + f.addedById : f.addedById) : 'n:' + (f.addedBy || ''));
 const isBy = (f, pid, name) => personOf(f) === pid || (!f.addedById && f.addedBy === name);
 
 // Шансы: тот же расчёт, что на сервере (chanceWeights в server.js)
@@ -327,11 +325,6 @@ const ratingFactor = avg => (avg < 6 ? 0.5 : avg < 8 ? 1 : avg < 10 ? 1.5 : 2);
 const nickColor = p => { const c = p.color || ''; return c.startsWith('grad:') ? GRADS[c.slice(5)]?.[1] || '' : c; };
 const authorColor = pid => nickColor(prof(pid));
 const wheelItem = (f, weight) => ({ ...f, poster: pimg(f.poster), weight, color: authorColor(personOf(f)), finish: prof(personOf(f)).finish });
-// аватарка человека: кто сейчас в комнате, иначе из его голосов и оценок, а своя — из входа через Discord
-const avatarFor = pid => people.find(p => p.pid === pid)?.avatar
-  || state.films.flatMap(f => f.votes || []).find(v => v.id === pid && v.avatar)?.avatar
-  || state.history.map(h => h.ratings?.[pid]?.avatar).find(Boolean)
-  || (account.user && pid === myPid() ? account.user.avatar : '');
 function syncWheel() {
   if (filmOn) return;
   const on = activeFilms(), list = winHold ? state.films.filter(f => f.id === winHold || on.includes(f)) : on; // победитель стоит на кольце, пока сцена его не заберёт (scene.js)
@@ -693,7 +686,7 @@ const BADGES = [
 
 // лицо человека: картинка или буква на цветном кружке, с рамкой из профиля
 const avaHtml = (pid, name, p, avatar, cls = 'profile-ava') => (avatar
-  ? `<img class="${cls}${frameCls(pid, p)}" style="${frameVars(pid, p)}" src="${esc(pimg(avatar))}" alt="">`
+  ? `<img class="${cls}${frameCls(pid, p)}" style="${frameVars(pid, p)}" src="${esc(avatar)}" data-face="${esc(name)}" alt="">`
   : `<span class="${cls}${frameCls(pid, p)}" style="background:hsl(${hue(name)} 55% 42%);${frameVars(pid, p)}">${initial(name)}</span>`);
 
 // ---- фильтры (общие для комнаты) ----

@@ -12,7 +12,7 @@ let rc = null; // { slides, i }
 function rcSlides(d) {
   const m = Number(d.month.slice(5)) - 1, S = [];
   const name = pid => d.names?.[pid] || 'Без имени';
-  const who = pid => `<figure class="rc-who">${avaHtml(pid, name(pid), prof(pid), avatarFor(pid).replace(/size=64$/, 'size=256'), 'rc-ava')}<figcaption>${nick(pid, name(pid))}</figcaption></figure>`;
+  const who = pid => `<figure class="rc-who">${avaHtml(pid, name(pid), prof(pid), avatarFor(pid), 'rc-ava')}<figcaption>${nick(pid, name(pid))}</figcaption></figure>`;
   const poster = c => `<span class="rc-poster" data-film="${esc(c.id || '')}" data-title="${esc(c.title)}" style="${posterStyle(c)}">${c.poster ? '' : initial(c.title)}</span>`;
   const q = c => `«${esc(c.title)}»`, films = n => counted(n, 'фильм', 'фильма', 'фильмов'), people = n => counted(n, 'человека', 'человек', 'человек');
   // заголовок, число со счётом (dec — знаков после запятой) или крупное слово big, единица, пояснение, art — картинка слева.

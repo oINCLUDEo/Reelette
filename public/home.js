@@ -8,7 +8,7 @@ root.classList.toggle('still', still);
 const wheel = new (flat ? Wheel : Lantern)($('#ring'), {});
 if (!still) Season($('#snow'), wheel, { seat: () => form.querySelector('button') }).on(newYear());
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-const face = (name, img) => (img ? `<img class="ava" src="${esc(pimg(img))}" alt="">` : `<span class="ava" style="background:hsl(${hue(name)} 55% 42%)">${initial(name)}</span>`);
+const face = (name, img) => (img ? `<img class="ava" src="${esc(img)}" data-face="${esc(name)}" alt="">` : `<span class="ava" style="background:hsl(${hue(name)} 55% 42%)">${initial(name)}</span>`);
 const who = f => `${face(f.by, f.ava)}${esc(f.by)}`;
 
 // ---------- афиши (home-posters.js): грузятся, только когда понадобились, — у кого есть своя комната, тому на кольце они не нужны.
@@ -107,8 +107,8 @@ function loop() { // кольцо догоняет прокрутку, лицо 
 const rooms = () => ls.get('rooms', []).filter(r => !lost.has(r.id)).slice(0, 9), lost = new Set(); // комнаты нет на сервере: не показываем, из браузера не стираем
 const seen = {};
 const look = id => seen[id] ||= api('/rooms/' + id).then(s => {
-  const gone = new Set([...s.eliminated, ...s.history.map(h => h.film.id)]), votes = s.films.flatMap(f => f.votes || []);
-  const people = new Map(s.films.map(f => [f.addedBy || 'Гость', votes.find(v => v.name === f.addedBy)?.avatar]));
+  const gone = new Set([...s.eliminated, ...s.history.map(h => h.film.id)]);
+  const people = new Map(s.films.map(f => [f.addedBy || 'Гость', avatarFor(personOf(f))]));
   return { people: [...people], films: s.films.filter(f => !gone.has(f.id)).slice(0, 24).map(f => ({ title: f.title, poster: pimg(f.poster), by: f.addedBy || 'Гость', ava: people.get(f.addedBy) })) };
 }, e => ({ films: [], people: [], none: /не найдена/.test(e.message) }));
 const own = async id => { const { films: list } = await look(id); return list.length > 4 ? list : invent(); }; // в пустой комнате показывать нечего: афиши
@@ -213,7 +213,7 @@ new IntersectionObserver(async ([e], io) => {
 
 accountReady.then(() => {
   const u = account.user;
-  if (u) $('#homeAcct').innerHTML = `${face(u.name, u.avatar)}<span>${esc(u.name)}</span><button class="bt" id="homeLogout">Выйти</button>`;
+  if (u) $('#homeAcct').innerHTML = `${face(u.name, avatarFor('d' + u.id))}<span>${esc(u.name)}</span><button class="bt" id="homeLogout">Выйти</button>`;
   else if (account.discord) $('#homeAcct').innerHTML = `<a class="bt" href="${loginUrl()}">Войти через Discord</a>`;
   $('#homeLogout')?.addEventListener('click', logout);
 });

@@ -90,7 +90,6 @@ const nudgeSave = () => $('#peSave').animate([{ translate: '0 0' }, { translate:
 // ---------- данные профиля считаются из комнаты ----------
 function profileData(pid, name) {
   const online = people.find(x => x.pid === pid), mine = pid === myPid();
-  const avatar = online?.avatar || avatarFor(pid);
   const added = state.films.filter(f => isBy(f, pid, name));
   const wins = state.history.filter(h => isBy(h.film, pid, name)).map(h => ({ film: h.film, avg: avgRating(h) }));
   const voted = state.films.filter(f => (f.votes || []).some(v => v.id === pid));
@@ -106,7 +105,7 @@ function profileData(pid, name) {
     ratedGiven: ratedBy(pid), wins: wins.length, avgOfHis, ratedN: rated.length, added: added.length,
     perfs: perfs.length, perfRated: perfScores.length, perfAvg: mean(perfScores) || 0, reacts: state.reacts?.[pid] || 0, quizWins: state.quizWins?.[pid] || 0,
   };
-  return { mine, online, avatar: avatar.replace(/size=64$/, 'size=256'), added, wins, voted, genres, avgOfHis, mod: mod?.factor && mod.factor !== 1 ? mod : null, stats, earned: BADGES.filter(b => b.test(stats)) };
+  return { mine, online, avatar: avatarFor(pid), added, wins, voted, genres, avgOfHis, mod: mod?.factor && mod.factor !== 1 ? mod : null, stats, earned: BADGES.filter(b => b.test(stats)) };
 }
 // сколько фильмов человек оценил
 const ratedBy = pid => state.history.filter(h => h.ratings?.[pid]).length;
@@ -451,7 +450,7 @@ async function openGift() {
   }
   const [kind, v] = (g.item || '').split(':'), field = Object.keys(KIND).find(k => KIND[k] === kind), p = { ...profBase(pid), ...(field && { [field]: v }) }, name = account.user.name;
   pfWho = { pid, name }; // чей фильм показать (hisFilm)
-  thing.innerHTML = g.coins ? `<b class="gf-num">${Coins.ICON}${g.coins}</b>` : kind === 'frame' ? avaHtml(pid, name, p, account.user.avatar.replace(/size=64$/, 'size=256'), 'gf-ava') : kind === 'fx' ? `<b class="gf-nick">${nick(pid, name, { ...p, icon: '', badge: '' })}</b>`
+  thing.innerHTML = g.coins ? `<b class="gf-num">${Coins.ICON}${g.coins}</b>` : kind === 'frame' ? avaHtml(pid, name, p, avatarFor(pid), 'gf-ava') : kind === 'fx' ? `<b class="gf-nick">${nick(pid, name, { ...p, icon: '', badge: '' })}</b>`
     : `<i class="gf-po${kind === 'finish' ? finCls(p) : ''}" style="${posterStyle(hisFilm())}"></i>`;
   const rise = Motion.to(thing, { y: 0, s: 1, o: 1 }, { from: { y: 150, s: 0.25, o: 0 }, response: 0.75, bounce: 0.14 });
   if (g.coins) {

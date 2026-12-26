@@ -77,11 +77,57 @@ function cleanProfile(b) {
 }
 const REACTIONS = ['clap', 'fire', 'laugh', 'love', 'wow', 'skull', 'party', 'crow'];
 
+// ---------- лица: аватарки Discord, /face/<id> ----------
+// В адресе аватарки её хеш. Человек сменил картинку — старый адрес отвечает 404, а он уже разошёлся по голосам и оценкам.
+// Поэтому адрес у лица свой и постоянный, а картинка лежит у нас: data/faces/<id>.webp. Обновляется при входе,
+// а с DISCORD_BOT_TOKEN ещё и сама раз в 6 часов, даже если человек давно не заходил.
+const FACES_DIR = path.join(DATA_DIR, 'faces');
+const BOT_TOKEN = envClean('DISCORD_BOT_TOKEN');
+const faces = new Map(); // id → { urls: известные адреса, свежий первым; got, at, job }. Только те, кто у нас бывал: чужие id диск не займут
+const faceFile = uid => path.join(FACES_DIR, uid + '.webp');
+function knowFace(uid, url, fresh) {
+  const f = faces.get(uid) || { urls: [], got: '', at: 0, job: null };
+  faces.set(uid, f);
+  if (url && fresh) f.urls = [url, ...f.urls.filter(x => x !== url)];
+  else if (url && !f.urls.includes(url)) f.urls.push(url);
+}
+function loadFace(uid) {
+  const f = faces.get(uid);
+  return f.job ||= (async () => {
+    f.at = Date.now();
+    const now = BOT_TOKEN && await getJson(`https://discord.com/api/v10/users/${uid}`, { Authorization: 'Bot ' + BOT_TOKEN })
+      .then(auth.avatarUrl, e => console.warn('Аватарка через бота:', e.message));
+    for (const url of now ? [now] : f.urls) {
+      if (url === f.got) return;
+      const up = await fetch(url.replace('.png?size=64', '.webp?size=256'), { signal: AbortSignal.timeout(8000) }).catch(() => null);
+      if (!up?.ok) continue;
+      const body = Buffer.from(await up.arrayBuffer());
+      fs.mkdirSync(FACES_DIR, { recursive: true });
+      fs.writeFileSync(faceFile(uid) + '.tmp', body);
+      fs.renameSync(faceFile(uid) + '.tmp', faceFile(uid));
+      f.got = url;
+      return;
+    }
+  })().catch(e => console.error(`Аватарка ${uid}: ${e.message}`)).finally(() => { f.job = null; });
+}
+async function sendFace(res, uid) {
+  const f = faces.get(uid), read = () => { try { return fs.readFileSync(faceFile(uid)); } catch { return null; } };
+  if (!f) return imgFail(res, 404, 'no face');
+  let body = read();
+  if (body ? BOT_TOKEN && Date.now() - f.at > 6 * 3600e3 : Date.now() - f.at > 10 * 60e3) loadFace(uid);
+  if (!body) { await f.job; body = read(); } // своя картинка уже есть — отдаём сразу, новая подъедет к следующему разу
+  if (!body) return imgFail(res, 404, 'no face');
+  // стандартную аватарку Discord отдаёт только в PNG
+  res.writeHead(200, { 'Content-Type': body[0] === 0x89 ? 'image/png' : 'image/webp', 'Content-Length': body.length, 'Cache-Control': 'public, max-age=600, stale-while-revalidate=86400' });
+  res.end(body);
+}
+
 const auth = require('./auth')({
   dataDir: DATA_DIR,
   clientId: envClean('DISCORD_CLIENT_ID'),
   clientSecret: envClean('DISCORD_CLIENT_SECRET'),
   publicUrl: envClean('PUBLIC_URL'),
+  onUser: (u, login) => { knowFace(u.id, u.avatar, true); if (login) Promise.resolve(faces.get(u.id).job).then(() => loadFace(u.id)); },
 });
 
 const MAX_FILMS = 200;
@@ -286,6 +332,13 @@ for (const r of Object.values(rooms)) {
 }
 // голоса, оставшиеся сверх лимита до исправления, снимаются при запуске
 for (const r of Object.values(rooms)) trimVotes(r);
+// лица всех, кто оставил след в комнатах: чей вход истёк, того узнаём по фильмам, голосам и оценкам
+for (const r of Object.values(rooms)) {
+  const know = (pid, url) => { const uid = /^d?(\d+)$/.exec(pid || '')?.[1]; if (uid) knowFace(uid, url); };
+  for (const f of [...r.films || [], ...(r.history || []).map(h => h.film)]) { know(f.addedById); (f.votes || []).forEach(v => know(v.id, v.avatar)); }
+  for (const h of r.history || []) for (const [pid, v] of Object.entries(h.ratings || {})) know(pid, v.avatar);
+  for (const g of r.games || []) { know(g.addedById); [...g.wants, ...g.skips].forEach(p => know(p.id, p.avatar)); }
+}
 
 // Шансы на колесе. Основа — 100 пунктов: с «равными шансами» поровну между авторами,
 // внутри доли автора между его фильмами по весу. Каждый голос добавляет фильму VOTE_POINTS пунктов.
@@ -659,8 +712,8 @@ function finishSpin(r, sid) {
 
   if (s.mode === 'normal') {
     rt.series = false;
-    recordWin(r, film, 'normal');
-    broadcast(r.id, { type: 'result', mode: 'normal', film });
+    recordWin(r, film, s.mode);
+    broadcast(r.id, { type: 'result', mode: s.mode, film });
     settleBets(r, film?.id);
     endStart(r);
     playWinTrack(r, film);
@@ -1592,7 +1645,7 @@ async function getJson(url, headers) {
 // ---------- постеры через свой домен ----------
 // image.tmdb.org у части людей в России не открывается, а сервер до него достаёт.
 // Поэтому картинку забирает сервер и отдаёт со своего адреса; заодно TMDB не видит гостей.
-// Аватарки Discord — тоже через сервер: cdn.discordapp.com у части людей не открывается.
+// Аватарки Discord — тоже через сервер, но отдельно: /face выше.
 const IMG_HOSTS = new Set([
   'image.tmdb.org', 'st.kp.yandex.net', 'avatars.mds.yandex.net', 'kinopoiskapiunofficial.tech',
   'images.metahub.space', 'm.media-amazon.com', 'cdn.discordapp.com', 'i.ytimg.com',
@@ -1620,7 +1673,7 @@ async function proxyImage(res, raw) {
       if (Number(up.headers.get('content-length') || 0) > IMG_MAX) return imgFail(res, 413, 'too big');
       const body = Buffer.from(await up.arrayBuffer());
       if (body.length > IMG_MAX) return imgFail(res, 413, 'too big');
-      // постеры не меняются, у аватарки в адресе её хеш: пусть лежат в кеше браузера неделю
+      // постеры не меняются: пусть лежат в кеше браузера неделю
       res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'public, max-age=604800, immutable' });
       return res.end(body);
     } catch {
@@ -2731,6 +2784,7 @@ http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/auth/') && await auth.handle(req, res, url)) return;
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     if (url.pathname === '/img') return await proxyImage(res, url.searchParams.get('u'));
+    if (url.pathname.startsWith('/face/')) return await sendFace(res, url.pathname.slice(6));
     if (url.pathname === '/') return serveStatic(res, 'home.html');
     if (/^\/r\/[A-Za-z0-9]+\/?$/.test(url.pathname)) return serveStatic(res, 'room.html');
     if (/^\/r\/[A-Za-z0-9]+\/games\/?$/.test(url.pathname)) return serveStatic(res, 'games.html');

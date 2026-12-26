@@ -312,7 +312,7 @@ function renderMusic(m, here) {
   setText($('#ytTitle'), name);
   setAttr($('#ytTitle'), 'data-tt', m.title);
   setText($('#ytBy'), byName(m.author) || (paused ? 'на паузе' : m.by));
-  setHTML($('#ytWho'), `${avaHtml(who?.pid || '', m.by, prof(who?.pid), who?.avatar, 'ava')}${esc(m.by)}`);
+  setHTML($('#ytWho'), `${avaHtml(who?.pid || '', m.by, prof(who?.pid), avatarFor(who?.pid), 'ava')}${esc(m.by)}`);
   setAttr($('#ytOpen'), 'aria-label', `Открыть плеер: ${name}`);
   setHTML($('#ytToggle'), paused
     ? '<svg viewBox="0 0 24 24"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8a.8.8 0 0 0-1.2.7Z" fill="currentColor" stroke="none"/></svg>'
@@ -465,7 +465,7 @@ document.addEventListener('click', e => {
 });
 
 // ---- люди: ряд лиц в углу (своё — всегда последнее, оно не двигается) и список, в который эти же лица разъезжаются ----
-const personFace = p => avaHtml(p.pid, p.name, prof(p.pid), p.avatar, 'ava');
+const personFace = p => avaHtml(p.pid, p.name, prof(p.pid), avatarFor(p.pid), 'ava');
 function renderPeople(list) {
   people = list;
   // один человек с двух устройств — одно лицо

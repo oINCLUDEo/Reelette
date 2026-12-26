@@ -93,7 +93,7 @@
   function script(d) {
     const list = [], films = d.films, n = films.length, add = (len, say, html, go) => list.push({ len, say, html, go });
     const name = pid => d.names[pid] || 'Без имени', spot = (i, k = n) => -(i + 0.5) / k, idx = f => films.findIndex(x => x.id === f.id);
-    const ava = (pid, cls = 'pr-ava') => avaHtml(pid, name(pid), prof(pid), avatarFor(pid).replace(/size=64$/, 'size=256'), cls);
+    const ava = (pid, cls = 'pr-ava') => avaHtml(pid, name(pid), prof(pid), avatarFor(pid), cls);
     let a = 0; // угол, на котором кольцо осталось после прошлой сцены
     // путь кольца к углу b в сторону прокрута (turns — лишних оборотов); вернёт угол по доле пути
     const travel = (b, turns = 0) => { const from = a, way = ((b - a) % 1 + 1) % 1 + turns; a = from + way; return k => from + way * k; };

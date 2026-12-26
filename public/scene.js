@@ -553,7 +553,7 @@ function faceOf(pid, name) {
   const c = document.createElement('canvas'), g = c.getContext('2d'), url = avatarFor(pid); c.width = c.height = 256; faces.set(pid, c);
   g.fillStyle = authorColor(pid) || `hsl(${hue(name)} 45% 38%)`; g.fillRect(0, 0, 256, 256); g.fillStyle = '#fff'; g.font = '700 128px "Wix Madefor Display", Manrope, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((name || '?').trim()[0]?.toUpperCase() || '?', 128, 138);
   const ready = () => { wheel.faces.set(pid, c); if (wheel.wake) { wheel.cells.delete('face ' + pid); wheel.wake(); } else wheel.stale = true; };
-  if (url) { const im = new Image(); im.onload = () => { const k = Math.max(256 / im.naturalWidth, 256 / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; g.drawImage(im, (256 - w) / 2, (256 - h) / 2, w, h); ready(); }; im.src = pimg(url.replace(/size=64$/, 'size=256')); }
+  if (url) { const im = new Image(); im.onload = () => { const k = Math.max(256 / im.naturalWidth, 256 / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; g.drawImage(im, (256 - w) / 2, (256 - h) / 2, w, h); ready(); }; im.src = url; }
   ready(); return c;
 }
 function farewell(f, { pid, name, people }, wait) {
@@ -812,7 +812,7 @@ function fillRate({ kind, h, can, text }) {
   setText(box.querySelector('.rate-top p > .m'), h.src && k !== 1 ? `${fmtFactor(k)} к шансам` : ''); // чем обернулась средняя для автора
   setHTML(rated, list.length || (a !== null && isRoomOwner()) ? `<div class="rate-list">${ratersHtml(list)}${rateClearBtn(h)}</div>` : '');
 }
-const ratersHtml = list => list.map(([pid, v]) => `<button class="rater" data-person="${esc(pid)}" data-name="${esc(v.name)}" data-tt="${esc(v.name)}" aria-label="${esc(v.name)}: ${v.score}">${avaHtml(pid, v.name, prof(pid), v.avatar || avatarFor(pid), 'ava')}<b>${v.score}</b></button>`).join('');
+const ratersHtml = list => list.map(([pid, v]) => `<button class="rater" data-person="${esc(pid)}" data-name="${esc(v.name)}" data-tt="${esc(v.name)}" aria-label="${esc(v.name)}: ${v.score}">${avaHtml(pid, v.name, prof(pid), avatarFor(pid), 'ava')}<b>${v.score}</b></button>`).join('');
 const renderRate = () => { if (state) renderCapsule(); }; // panels.js, свои таймеры и нажатия
 $('#rateBox').addEventListener('click', e => {
   if (e.target.closest('[data-rate-open]')) { rateOpen = state.history[0]?.hid; renderRate(); ($('#rateBox .rate-scale .on') || $('#rateBox .rate-scale button') || $('#rateBox [data-rate-close]')).focus({ preventScroll: true }); }

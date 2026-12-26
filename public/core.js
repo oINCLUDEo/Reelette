@@ -159,7 +159,7 @@ if (new URLSearchParams(location.search).has('login_error')) {
   setTimeout(() => toast(why === 'cancel' ? 'Вход через Discord отменён' : 'Не удалось войти через Discord', why !== 'cancel'), 300);
 }
 function hue(s) { let h = 0; for (const ch of s) h = (h * 31 + ch.codePointAt(0)) % 360; return h; }
-// Постеры и аватарки идут через свой домен: у части людей в России image.tmdb.org и cdn.discordapp.com не открываются.
+// Постеры идут через свой домен: у части людей в России image.tmdb.org не открывается.
 const pimg = u => (/^https:\/\//.test(u || '') ? '/img?u=' + encodeURIComponent(u) : (u || ''));
 // без постера — цветная карточка того же цвета, что на кольце (titled в lantern.js)
 const TILES = ['#9C3F2C', '#1F5A78', '#2C6A50', '#5A4696', '#8B3560', '#35509A', '#7A2F3A', '#1F6468'];
@@ -168,13 +168,25 @@ function posterStyle(f) {
   let n = 0; for (const ch of f.title || '') n = (n * 31 + ch.charCodeAt(0)) >>> 0;
   return `--c:${TILES[n % TILES.length]}`;
 }
+// Автор фильма: Discord-пользователь (d…), гость (g…), у старых фильмов только имя (n:…)
+const personOf = f => (f.addedById ? (/^\d+$/.test(f.addedById) ? 'd' + f.addedById : f.addedById) : 'n:' + (f.addedBy || ''));
+// Лицо человека из Discord: адрес постоянный, какую бы картинку он там ни поставил (/face в server.js). У гостей — буква
+const noFaces = new Set(); // адреса, по которым картинки не оказалось
+const avatarFor = pid => { const u = /^d\d+$/.test(pid || '') ? '/face/' + pid.slice(1) : ''; return noFaces.has(u) ? '' : u; };
 // Картинка не загрузилась (сеть или сервер моргнули): ещё три попытки мимо кеша, с паузой побольше.
 // Без этого битая картинка оставалась навсегда: setHTML не пересоздаёт разметку, пока она не изменилась
 document.addEventListener('error', e => {
   const img = e.target;
   if (!(img instanceof HTMLImageElement) || !img.getAttribute('src')) return;
+  if (img.dataset.face !== undefined) { // лица нет ни у Discord, ни у нас: буква на цветном кружке, как у гостя
+    noFaces.add(img.getAttribute('src'));
+    const s = document.createElement('span'), name = img.dataset.face;
+    for (const a of img.attributes) if (!['src', 'alt', 'data-face'].includes(a.name)) s.setAttribute(a.name, a.value);
+    s.style.background = `hsl(${hue(name)} 55% 42%)`; s.innerHTML = initial(name);
+    return img.replaceWith(s);
+  }
   const n = Number(img.dataset.retry || 0);
-  if (n >= 3) { img.classList.add('img-lost'); return; } // аватарка остаётся цветным кружком, без значка битой картинки
+  if (n >= 3) { img.classList.add('img-lost'); return; } // без значка битой картинки
   img.dataset.retry = String(n + 1);
   const base = img.src.replace(/[?&]r=\d+$/, '');
   setTimeout(() => { if (img.isConnected) img.src = `${base}${base.includes('?') ? '&' : '?'}r=${n + 1}`; }, 1500 * 3 ** n);

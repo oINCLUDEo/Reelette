@@ -6,7 +6,12 @@ const crypto = require('node:crypto');
 
 const TTL = 30 * 24 * 3600 * 1000;
 
-module.exports = function createAuth({ dataDir, clientId, clientSecret, publicUrl }) {
+const avatarUrl = u => (u.avatar
+  ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64`
+  : `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(u.id) >> 22n) % 6n)}.png`);
+
+// onUser(человек, только что вошёл) — и для тех, чей вход уже сохранён, от старых к новым
+module.exports = function createAuth({ dataDir, clientId, clientSecret, publicUrl, onUser }) {
   const enabled = Boolean(clientId && clientSecret && publicUrl);
   const file = path.join(dataDir, 'sessions.json');
   const secure = /^https:/.test(publicUrl || '');
@@ -14,7 +19,7 @@ module.exports = function createAuth({ dataDir, clientId, clientSecret, publicUr
 
   let sessions = {};
   try { sessions = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { sessions = {}; }
-  for (const [k, s] of Object.entries(sessions)) if (Date.now() - s.at > TTL) delete sessions[k];
+  for (const [k, s] of Object.entries(sessions)) { onUser(s.user, false); if (Date.now() - s.at > TTL) delete sessions[k]; }
 
   let timer = null;
   function save() {
@@ -88,13 +93,12 @@ module.exports = function createAuth({ dataDir, clientId, clientSecret, publicUr
         const u = {
           id: String(me.id),
           name: String(me.global_name || me.username || 'Discord').slice(0, 32),
-          avatar: me.avatar
-            ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=64`
-            : `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(me.id) >> 22n) % 6n)}.png`,
+          avatar: avatarUrl(me),
         };
         const sid = crypto.randomBytes(24).toString('base64url');
         sessions[sid] = { user: u, at: Date.now() };
         save();
+        onUser(u, true);
         res.writeHead(302, { Location: back, 'Set-Cookie': [cookie('rl_sid', sid, TTL / 1000), cookie('rl_state', '', 0)] });
         res.end();
       } catch (e) {
@@ -114,7 +118,7 @@ module.exports = function createAuth({ dataDir, clientId, clientSecret, publicUr
     return false;
   }
 
-  return { enabled, user, handle };
+  return { enabled, user, handle, avatarUrl };
 };
 
 // Возвращаемся только на свои страницы, чтобы ссылку входа нельзя было использовать для редиректа на чужой сайт.

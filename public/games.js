@@ -49,7 +49,7 @@ const shift = (a, b) => ({ x: a.left + a.width / 2 - b.left - b.width / 2, y: a.
 const onScreen = r => r.width && r.bottom > 0 && r.top < innerHeight;
 const seenRect = el => { const r = el?.isConnected && el.getBoundingClientRect(); return r && onScreen(r) ? r : null; };
 const square = r => r && { left: r.left + r.width / 2 - 14, top: r.top + r.height / 2 - 14, width: 28, height: 28 }; // лицо из кнопки: без искажений
-const face = p => (p.avatar ? `<img class="face" src="${esc(pimg(p.avatar))}" alt="${esc(p.name)}" title="${esc(p.name)}">`
+const face = p => (avatarFor(p.id || p.pid) ? `<img class="face" src="${esc(avatarFor(p.id || p.pid))}" data-face="${esc(p.name)}" alt="${esc(p.name)}" title="${esc(p.name)}">`
   : `<i class="face" role="img" aria-label="${esc(p.name)}" style="background:hsl(${hue(p.name || '')} 55% 42%);font-style:normal" title="${esc(p.name)}">${initial(p.name)}</i>`);
 // желающие: своё лицо всегда последнее, кто не поместился — под «+N»
 function crowd(people, max) {
