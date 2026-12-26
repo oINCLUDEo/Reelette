@@ -1,0 +1,38 @@
+/* Гонка (modes/race.js): кадр во весь экран между сценой и интерфейсом. Кольцо под ним встаёт на победителя к самому концу */
+.rz { position: fixed; inset: 0; z-index: 30; overflow: hidden; pointer-events: none; background: var(--hall); opacity: 0; transition: opacity .6s; color: var(--tx); }
+.rz.on { opacity: 1; }
+.rz canvas { width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .5s; }
+.rz.rz-run canvas { opacity: 1; }
+.rz.still canvas { display: none; }
+/* название под меткой гонке не нужно, капсула возвращается с движением мыши, как всё остальное */
+body.race-on .under { opacity: 0; transition: opacity .3s; }
+body.race-on .under * { pointer-events: none !important; }
+body.race-on:not(.peek) .capsule:not(:focus-within) { opacity: 0; transition: opacity .3s; }
+
+.rz-names { position: absolute; inset: 0; overflow: hidden; }
+.rz-names b { position: absolute; left: 0; top: 0; font: 700 14px/18px var(--font); white-space: nowrap; text-shadow: 0 0 3px #000, 0 1px 3px #000, 0 0 10px rgba(0, 0, 0, .7); opacity: 0; transition: opacity .18s; will-change: transform; }
+.rz-names .rz-me { color: color-mix(in srgb, var(--lamp) 45%, #B9C6FF); }
+.rz-names .rz-top { background: var(--tx); color: var(--on-lamp); text-shadow: none; font-weight: 800; font-size: 15px; line-height: 20px; padding: 2px 9px; border-radius: 12px; }
+
+/* слева под кнопкой комнаты: сколько в гонке и пятёрка лидеров. Строки меняются местами сдвигом */
+.rz-n, .rz-board { position: absolute; left: var(--m); text-shadow: 0 0 6px #000; opacity: 0; transition: opacity .4s; }
+.rz.rz-run :is(.rz-n, .rz-board) { opacity: 1; }
+.rz-n { top: 84px; font: 800 20px/24px var(--font-big); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.rz-board { top: 118px; width: 240px; height: 150px; margin: 0; padding: 0; list-style: none; font: 700 15px/20px var(--font); }
+.rz-board li { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 9px; height: 28px; white-space: nowrap; opacity: 0; color: var(--tx2); transition: transform .38s cubic-bezier(.3, 1.25, .5, 1), opacity .25s, color .25s; }
+.rz-board u { width: 14px; text-align: right; text-decoration: none; color: var(--tx3); font-variant-numeric: tabular-nums; }
+.rz-board i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.rz-board .rz-first { color: var(--tx); font-weight: 800; font-size: 17px; }
+.rz-board .rz-done u { color: #FFC247; }
+
+.rz-way { position: absolute; right: 26px; top: 96px; bottom: 120px; width: 4px; border-radius: 2px; background: var(--s2); }
+.rz-way i { position: absolute; left: 50%; width: 10px; height: 10px; margin: -5px; border-radius: 50%; }
+.rz-way .burnt { left: 0; top: 0; width: 4px; margin: 0; border-radius: 2px; background: #FF7A2E; }
+.rz-way .lead { background: var(--tx); }
+
+.rz-say { position: absolute; left: 50%; bottom: 40px; translate: -50% 0; width: min(880px, 100vw - 48px); text-align: center; opacity: 0; transition: opacity .3s; text-shadow: 0 0 8px #000, 0 2px 24px #000; }
+.rz-say b { display: block; font: 800 var(--t44)/1.12 var(--font-big); letter-spacing: -.035em; text-wrap: balance; }
+.rz-say span { color: var(--tx); font-weight: 700; }
+/* «уменьшить движение»: одна таблица посередине */
+.rz.still :is(.rz-n, .rz-board) { left: 50%; margin-left: -120px; } .rz.still .rz-n { top: 30vh; } .rz.still .rz-board { top: calc(30vh + 40px); } .rz.still .rz-board li { transition: opacity .25s; }
+@media (max-width: 767px) { .rz-n { top: 72px; } .rz-board { top: 102px; font-size: 14px; } .rz-way { right: 10px; } .rz-say { bottom: 100px; } .rz-say b { font-size: 28px; } }

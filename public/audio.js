@@ -293,6 +293,19 @@
     some(9, (i, r) => { noiseHit(t + 1.6 + r * 0.8, { freq: 2600, q: 4, peak: 0.13, decay: 0.02 }); }); tone(t + 1.62, { freq: 112, type: 'sawtooth', peak: 0.03, attack: 0.02, decay: 0.75 });
     tone(t + 2.4, { freq: 420, type: 'sine', peak: 0.10, attack: 0.01, decay: 0.85, glide: 46 }); wash(t + 2.4, { from: 3800, to: 500, peak: 0.06, attack: 0.05, decay: 0.8 }); [[2.45, 64], [2.7, 60], [2.95, 57]].forEach(([d, n]) => tone(t + d, { freq: hz(n), type: 'triangle', peak: 0.05, attack: 0.01, decay: 0.6 }));
   }
+  // ---- гонка (modes/race.js): k — громкость, чем ближе к камере, тем больше. Постоянного гула нет нарочно: он звучал бы как шум ----
+  // стекло о стекло или о борт
+  function marble(k = 1) { if (!ctx) return; k *= 2.6; const t = ctx.currentTime, f = 2500 + Math.random() * 1700; tone(t, { freq: f, type: 'sine', peak: 0.075 * k, attack: 0.001, decay: 0.035 }); tone(t, { freq: f * 1.62, type: 'sine', peak: 0.03 * k, attack: 0.001, decay: 0.02 }); noiseHit(t, { freq: 4200, q: 2, peak: 0.07 * k, decay: 0.008 }); }
+  // отбойник, батут, перчатка
+  function bumper(k = 1) { if (!ctx) return; k *= 2.8; const t = ctx.currentTime; tone(t, { freq: 420, type: 'sine', peak: 0.17 * k, attack: 0.002, decay: 0.13, glide: 150 }); tone(t, { freq: 880, type: 'triangle', peak: 0.04 * k, attack: 0.002, decay: 0.06, glide: 520 }); }
+  // пушка: удар и свист улетающего шара
+  function cannon(k = 1) { if (!ctx) return; k *= 2.6; const t = ctx.currentTime; tone(t, { freq: 130, type: 'sine', peak: 0.5 * k, attack: 0.003, decay: 0.42, glide: 38 }); noiseHit(t, { freq: 700, q: 0.7, peak: 0.34 * k, decay: 0.12 }); tone(t + 0.05, { freq: 620, type: 'sine', peak: 0.05 * k, attack: 0.05, decay: 0.7, glide: 1500 }); }
+  // ведро попкорна разлетелось
+  function popcorn(k = 1) { if (!ctx) return; k *= 3.6; const t = ctx.currentTime; tone(t, { freq: 190, type: 'triangle', peak: 0.14 * k, attack: 0.002, decay: 0.09, glide: 90 }); some(7, (i, r) => noiseHit(t + r * 0.2, { freq: 900 + Math.random() * 1700, q: 3, peak: 0.17 * k * (1 - r * 0.6), decay: 0.02 })); }
+  // стеклянная стена рухнула
+  function pane(k = 1) { if (!ctx) return; k *= 2.4; const t = ctx.currentTime; noiseHit(t, { freq: 2600, type: 'highpass', q: 0.5, peak: 0.32 * k, decay: 0.22 }); tone(t, { freq: 150, type: 'sine', peak: 0.26 * k, attack: 0.002, decay: 0.2, glide: 52 }); some(18, (i, r) => tone(t + 0.02 + r ** 1.6, { freq: 2300 + Math.random() * 4600, type: 'sine', peak: (0.012 + 0.034 * (1 - r)) * k, attack: 0.001, decay: 0.09 + 0.25 * Math.random() })); }
+  // портал
+  function whoosh(k = 1) { if (!ctx) return; k *= 2.4; const t = ctx.currentTime; wash(t, { from: 500, to: 3400, q: 1.6, peak: 0.11 * k, attack: 0.12, decay: 0.22 }); tone(t, { freq: 330, type: 'sine', peak: 0.06 * k, attack: 0.04, decay: 0.3, glide: 990 }); }
   // сердцебиение, пока финальное колесо доползает: два глухих удара
   function heart() {
     ac();
@@ -409,7 +422,7 @@
   }
 
   window.Sfx = {
-    unlock: ac, tick, beep, win, out, splat, caw, heart, coin, pay, saved, lamp, thud, rise, burn, glass, dust, volt, pull, zap, thunder, snap, grind, rewind, ashes, beam,
+    unlock: ac, tick, beep, win, out, splat, caw, heart, coin, pay, saved, lamp, thud, rise, burn, glass, dust, volt, pull, zap, thunder, snap, grind, rewind, ashes, beam, marble, bumper, cannon, popcorn, pane, whoosh,
     spinStart, spinStop: () => spinStop(false),
     preload: load, songPlay, songFade, film,
   };

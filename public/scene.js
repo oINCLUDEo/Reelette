@@ -908,13 +908,13 @@ function setMode(m) {
   const elim = m === 'elimination', rows = () => {
     $$('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
     // на выбывании длительность задаёт темп серии, ползунок только для обычного режима
-    $('#autoWrap').hidden = $('#outWrap').hidden = !elim; $('#durField').hidden = elim;
+    $('#autoWrap').hidden = $('#outWrap').hidden = !elim; $('#durField').hidden = m !== 'normal';
   };
   settings.mode = m; ls.set('mode', m);
   if (optsOpen()) reshape($('#spinMenu'), rows, true); else rows();
   placeSeg($('#modeSeg'));
   if (state && !spinningSid && !state.spin) syncWheel();
-  render();
+  render(); warmRace();
 }
 $('#modeSeg').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
 function setDur(v) {

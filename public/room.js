@@ -17,7 +17,7 @@ let wheel = null, season = null; // создаёт start(); season — зима 
 let provider = 'none';
 // серия «до победителя» по умолчанию включена: на выбывании колесо само крутит до финала
 // дуэль убрана: кто выбирал её последней, тот попадает в обычный режим
-const settings = { mode: ls.get('mode', 'normal') === 'elimination' ? 'elimination' : 'normal', duration: ls.get('dur', 12), auto: ls.get('auto', true), sound: ls.get('sound', true), showOut: ls.get('showOut', false), flyChat: ls.get('flyChat', true), lite: ls.get('lite', false), music: ls.get('music', false), delay: 0 };
+const settings = { mode: ['elimination', 'race'].includes(ls.get('mode', '')) ? ls.get('mode', '') : 'normal', duration: ls.get('dur', 12), auto: ls.get('auto', true), sound: ls.get('sound', true), showOut: ls.get('showOut', false), flyChat: ls.get('flyChat', true), lite: ls.get('lite', false), music: ls.get('music', false), delay: 0 };
 let people = [];
 let countdown = null; // секунд до старта, пока идёт отсчёт
 let countdownTimer = null;
@@ -26,7 +26,8 @@ let filmOn = false; // идёт «Фильм года» (modes/premiere.js): к�
 // ---- второстепенные режимы: файл из modes/ и старые стили (modes/legacy.css) грузятся, когда понадобились ----
 // mode('profile', () => openProfile(pid, name)) — загрузить и позвать; сбой — уведомление, следующий вызов пробует снова
 // стили режима: 'legacy' — старые, иначе свой файл modes/<имя>.css
-const MODE_CSS = { show: 'show', stage: 'legacy', recap: 'recap', watch: 'watch', profile: 'profile', premiere: 'premiere', exits: 'exits', fx: 'fx' };
+const MODE_CSS = { show: 'show', stage: 'legacy', recap: 'recap', watch: 'watch', profile: 'profile', premiere: 'premiere', exits: 'exits', fx: 'fx', race: 'race' };
+const MODE_NEEDS = { race: 'race-sim' }; // что загрузить перед самим файлом
 const MODES = {};
 const loadTag = el => new Promise((ok, no) => { el.onload = ok; el.onerror = () => { el.remove(); no(new Error('Не загрузилось, попробуйте ещё раз')); }; document.head.append(el); });
 const once = (key, load) => (MODES[key] ||= load().catch(e => { delete MODES[key]; throw e; }));
@@ -35,7 +36,7 @@ function mode(name, fn) {
   if (css === 'legacy') needFont('Onest:wght@400;500;600;700;800&family=Carlito:ital,wght@0,400;0,700;1,400&family=Alan+Sans:wght@700');
   return Promise.all([
     once(css + '.css', () => loadTag(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `/modes/${css}.css` }))),
-    once(name, () => loadTag(Object.assign(document.createElement('script'), { src: `/modes/${name}.js` }))),
+    once(name, async () => { for (const file of [MODE_NEEDS[name], name]) if (file) await loadTag(Object.assign(document.createElement('script'), { src: `/modes/${file}.js` })); }),
   ]).then(() => fn?.(), e => { if (fn) toast(e.message, true); }); // загрузка впрок молчит
 }
 // шрифты Google сверх двух основных: ссылка добавляется один раз, когда шрифт правда понадобился
@@ -102,7 +103,7 @@ function beep(go) {
 let musicLive = false;
 function musicOn() {
   musicLive = true;
-  if (settings.music && state?.music?.auto !== 'start') Sfx.spinStart(() => wheel.speed || 0);
+  if (settings.music && state?.music?.auto !== 'start') Sfx.spinStart(() => (curSpin?.race ? window.RaceShow?.speed : wheel.speed) || 0);
 }
 function musicOff() {
   if (!musicLive) return;
@@ -167,6 +168,10 @@ function handle(msg) {
     if (!state.spin && !state.series && !spinningSid) musicOff();
     render();
     syncMusic();
+    warmRace();
+  } else if (msg.type === 'race') {
+    if (state) state.race = msg.race;
+    if (!document.hidden) mode('race', () => RaceShow.prep(msg.race)); // кто-то собирается запустить гонку: считаем заезд заранее, чтобы старт был без ожидания
   } else if (msg.type === 'spin') {
     runSpin(msg.spin);
   } else if (msg.type === 'presence') {
@@ -191,6 +196,7 @@ function handle(msg) {
 
 // прокрут прерван: заставки, отсчёт, музыка и отложенное окно победителя убираются, колесо встаёт на серверный угол
 function dropSpin() {
+  clearTimeout(raceTimer); clearTimeout(raceTurn); window.RaceShow?.stop();
   stopTrick();
   stopCountdown();
   endDrama();
@@ -342,7 +348,37 @@ function markLast(items) {
   return items;
 }
 
+// ---- гонка: заезд идёт поверх сцены (modes/race.js), кольцо под ним встаёт на победителя за миг до конца — оттуда он и выйдет ----
+let raceTimer = null, raceTurn = null, raceAsk = null;
+// выбран режим «Гонка»: сервер готовит трассу под нынешнее число фильмов, страница считает её заранее
+function warmRace() {
+  if (settings.mode !== 'race' || !state || state.spin) return;
+  const n = activeFilms().length; clearTimeout(raceAsk);
+  if (state.race?.n === n) mode('race', () => RaceShow.prep(state.race));
+  else if (n >= 2) raceAsk = setTimeout(() => api(`/rooms/${roomId}/race`, { method: 'POST', body: { cid: me.cid } }).catch(() => {}), 900);
+}
+function runRace(spin) {
+  clearTimeout(finalTimer); clearTimeout(winSfxTimer); clearTimeout(raceTimer); clearTimeout(raceTurn);
+  spinningSid = spin.sid; curSpin = spin; stopTrick();
+  const byId = new Map(state.films.map(f => [f.id, f])), lead = spin.race.lead * 1000, elapsed = Date.now() + serverOffset - spin.startedAt, end = Wheel.endAngle(spin), mine = f => curSpin?.sid === spin.sid && f();
+  wheel.setItems(spin.snapshot.filter(s => byId.has(s.id)).map(s => wheelItem(byId.get(s.id), s.weight)), { snap: true });
+  wheel.hide?.(null);
+  if ((prof(personOf(byId.get(spin.filmId) || {})).exit || 'none') !== 'none') mode('exits');
+  closeWin(); stopCountdown(); clearOut(); endDrama(); setStage(null);
+  const open = wait => setTimeout(() => mine(() => { mode('race', () => mine(() => RaceShow.show(spin, spin.race.ids.map(id => byId.get(id) || { id, title: 'Без названия' })))); }), wait);
+  if (elapsed < -lead) { musicOff(); mode('race', () => RaceShow.prep(spin.race)); startCountdown({ ...spin, startedAt: spin.startedAt - lead, open }); }
+  else { musicOn(); setCine(true); if (elapsed < 0) launchAt(spin, elapsed + lead); open(elapsed < 0 ? 450 : 0); }
+  raceTurn = setTimeout(() => mine(() => { if (document.body.classList.contains('race-on')) wheel.setAngle(end); }), Math.max(0, spin.duration * 1000 - elapsed - 1500));
+  raceTimer = setTimeout(() => mine(() => {
+    wheel.setAngle(end); wheel.light?.('focus'); spinSettled();
+    doneSid = spin.sid; spinningSid = null; curSpin = null; musicOff();
+    if (!state.spin || state.spin.sid === spin.sid) { state.angle = end; if (!state.spin) syncWheel(); }
+    window.RaceShow?.stop(); setCine(false); render();
+  }), Math.max(0, spin.duration * 1000 - elapsed));
+  render();
+}
 function runSpin(spin) {
+  if (spin.race) return runRace(spin);
   clearTimeout(finalTimer); clearTimeout(winSfxTimer); // окно и фанфара прошлого финала не всплывают поверх нового прокрута
   spinningSid = spin.sid;
   curSpin = spin;
@@ -424,6 +460,7 @@ function startCountdown(spin) {
       musicOn();
       launchAt(spin);
       setCine(true);
+      spin.open?.(450); // гонка: искра долетела до лампы — и открывается трасса
       render();
       return;
     }
@@ -450,7 +487,8 @@ function showResult(msg) {
   const f = msg.film;
   if (!f) return;
   if (msg.mode !== 'elimination') holdWin(f, msg.mode === 'final');
-  if (msg.mode !== 'elimination' && settings.music) { clearTimeout(winSfxTimer); winSfxTimer = setTimeout(() => Sfx.win(), msg.mode === 'final' ? 1700 : 0); }
+  // в гонке фанфара уже прозвучала на финише
+  if (msg.mode !== 'elimination' && msg.mode !== 'race' && settings.music) { clearTimeout(winSfxTimer); winSfxTimer = setTimeout(() => Sfx.win(), msg.mode === 'final' ? 1700 : 0); }
   if (msg.mode === 'elimination') {
     const more = (msg.more || []).map(filmOf).filter(Boolean);
     if (settings.sound) Sfx.out();
@@ -750,6 +788,7 @@ async function findFilm(q) {
 async function spin() {
   if ($('#spinBtn').disabled || state?.karaoke || state?.quiz) return;
   Sfx.unlock(); // браузер разрешает звук только после клика
+  if (settings.mode === 'race' && state.race?.n !== activeFilms().length) toast('Готовим трассу, пара секунд');
   try {
     await api(`/rooms/${roomId}/spin`, { method: 'POST', body: { mode: settings.mode, duration: settings.duration, auto: settings.auto, delay: settings.delay, by: me.name, cid: me.cid } });
   } catch (e) { toast(e.message, true); }

@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
+const { Worker } = require('node:worker_threads');
+const { cast: castRace } = require('./public/modes/race-sim.js');
 
 loadEnv(path.join(__dirname, '.env'));
 
@@ -230,6 +232,7 @@ function publicState(r) {
     id: r.id, name: r.name, createdAt: r.createdAt, owner: ownerKey(r),
     films: r.films, history: r.history, eliminated: r.eliminated,
     angle: r.angle, front: frontOf(r), hasWebhook: Boolean(r.webhook), spin: r.spin, series: runtime(r).series,
+    race: runtime(r).race ? { seed: runtime(r).race.seed, n: runtime(r).race.n } : null, // готовый заезд: страницы считают его заранее
     premiere: r.premiere || null, filmYear: filmYear(r),
     filters: r.filters || cleanFilters({}),
     rules: { votes: VOTES_PER_PERSON, points: VOTE_POINTS, cap: VOTE_CAP },
@@ -635,6 +638,44 @@ function comeBack(r, n) {
   return id;
 }
 
+// ---------- гонка: третий режим ----------
+// Победитель — тот же pickWeighted, что в обычном прокруте. Заезд заранее прогнан вслепую (race-pick.js), и фильм-победитель
+// садится на шар, который придёт первым, остальные — как легла колода. Страницам уходит seed: заезд каждая считает сама, у всех он один
+const RACE_LEAD = 5, RACE_TAIL = 8.5; // секунды: облёт трассы перед стартом; после победителя добегают остальные
+let racer = null, raceN = 0, raceIdle = null; const raceWait = new Map(), raceHurry = new Int32Array(new SharedArrayBuffer(4));
+function pickRace(n, ms) {
+  if (!racer) {
+    racer = new Worker(path.join(__dirname, 'race-pick.js'), { workerData: raceHurry }); racer.unref();
+    racer.on('message', ({ id, race }) => { raceWait.get(id)?.(race); raceWait.delete(id); if (!raceWait.size) Atomics.store(raceHurry, 0, 0); });
+    racer.on('error', e => { console.error('Гонка:', e.message); racer = null; for (const f of raceWait.values()) f(null); raceWait.clear(); });
+  }
+  clearTimeout(raceIdle); raceIdle = setTimeout(() => { if (!raceWait.size) { racer?.terminate(); racer = null; } }, 10 * 60e3); raceIdle.unref();
+  return new Promise(ok => { const id = ++raceN; raceWait.set(id, ok); racer.postMessage({ id, n, seed: crypto.randomInt(0, 2 ** 32), ms }); });
+}
+// заезд для комнаты впрок: просит страница, где выбран режим «Гонка». Состав поменялся — готовим под новое число
+function warmRace(r, ms = 9000) {
+  const rt = runtime(r), n = activeFilms(r).length; if (n < 2 || rt.race?.n === n) return Promise.resolve(rt.race);
+  if (rt.racing?.n === n) return rt.racing.job;
+  const job = pickRace(n, ms).then(race => { if (rt.racing?.job === job) rt.racing = null; if (!race || !rooms[r.id] || activeFilms(r).length !== n) return race; rt.race = race; broadcast(r.id, { type: 'race', race: { seed: race.seed, n } }); return race; });
+  rt.racing = { n, job }; return job;
+}
+function startRace(r, race, by, delay) {
+  const list = activeFilms(r); if (list.length < 2) return 'Нужно хотя бы два фильма в колесе'; if (race?.n !== list.length) return 'Состав только что изменился, нажмите ещё раз';
+  const W = chanceWeights(r, list), rt = runtime(r), landed = pickWeighted(list, W); lockBets(r, list, W); rt.race = null; rt.series = false;
+  delay = RACE_LEAD + Math.min(15, Math.max(0, Math.round(num(delay, 0)))); const duration = race.time + RACE_TAIL;
+  r.spin = {
+    sid: id(6), mode: 'race', duration, auto: false, by: str(by, 32), startedAt: Date.now() + delay * 1000, delay,
+    snapshot: list.map(f => ({ id: f.id, weight: Math.round(W.get(f.id) * 1000) / 1000 })), filmId: landed.id, offset: 0.5, turns: 0, stage: null, left: list.length, chapter: '', trick: null,
+    race: { seed: race.seed, n: race.n, time: race.time, winner: race.winner, lead: RACE_LEAD, ids: castRace(race, landed.id, list.map(f => f.id), crypto.randomInt(0, 2 ** 32)) },
+  };
+  if (!r.eliminated.length) playStart(r, by);
+  monthStats(r).spins++;
+  broadcast(r.id, { type: 'spin', spin: r.spin, now: Date.now() });
+  pushState(r);
+  const sid = r.spin.sid; rt.finish = setTimeout(() => finishSpin(r, sid), (delay + duration) * 1000 + 150);
+  return null;
+}
+
 function startSpin(r, { mode, duration, auto, by, delay }) {
   let list = activeFilms(r);
   if (list.length < 2) return 'Нужно хотя бы два фильма в колесе';
@@ -710,7 +751,7 @@ function finishSpin(r, sid) {
   r.spin = null;
   const film = r.films.find(f => f.id === s.filmId);
 
-  if (s.mode === 'normal') {
+  if (s.mode !== 'elimination') {
     rt.series = false;
     recordWin(r, film, s.mode);
     broadcast(r.id, { type: 'result', mode: s.mode, film });
@@ -2493,7 +2534,7 @@ async function api(req, res, url) {
     pushState(r); return json(res, 200, { ok: true });
   }
 
-  if (r.spin && sub !== 'spin') return json(res, 409, { error: 'Колесо крутится, подождите' });
+  if (r.spin && sub !== 'spin' && sub !== 'race') return json(res, 409, { error: 'Колесо крутится, подождите' });
 
   // создатель просит дотянуть постеры, которых нет: в фоне поиск находит не всё
   if (sub === 'posters' && m === 'POST') {
@@ -2718,11 +2759,19 @@ async function api(req, res, url) {
     }
   }
 
+  if (sub === 'race' && m === 'POST') { warmRace(r); return json(res, 200, { ok: true }); }
+
   if (sub === 'spin' && m === 'POST') {
     if (r.spinLock && !isOwner(r, me, b)) return json(res, 403, { error: 'Крутить сейчас может только создатель комнаты' });
     if (r.spin) return json(res, 409, { error: 'Колесо уже крутится' });
     if (r.premiere) return json(res, 409, { error: 'Идёт показ, колесо подождёт' });
-    const err = startSpin(r, b);
+    let err;
+    if (b.mode === 'race') {
+      const job = warmRace(r, 1500); if (raceWait.size) Atomics.store(raceHurry, 0, 1); // обычно уже готов; нет — берём лучшее из того, что успели
+      const race = await job;
+      if (r.spin || r.premiere) return json(res, 409, { error: 'Колесо уже крутится' });
+      err = race ? startRace(r, race, b.by, b.delay) : activeFilms(r).length < 2 ? 'Нужно хотя бы два фильма в колесе' : 'Не удалось подготовить трассу, попробуйте ещё раз';
+    } else err = startSpin(r, b);
     if (!err) {
       // для итогов: кто жмёт «Крутить» (серия считается одним нажатием)
       const st = monthStats(r), pid = personKey(me, b) || 'anon';
