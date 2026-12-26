@@ -26,7 +26,7 @@ let filmOn = false; // идёт «Фильм года» (modes/premiere.js): к�
 // ---- второстепенные режимы: файл из modes/ и старые стили (modes/legacy.css) грузятся, когда понадобились ----
 // mode('profile', () => openProfile(pid, name)) — загрузить и позвать; сбой — уведомление, следующий вызов пробует снова
 // стили режима: 'legacy' — старые, иначе свой файл modes/<имя>.css
-const MODE_CSS = { show: 'show', stage: 'legacy', recap: 'recap', watch: 'watch', profile: 'profile', premiere: 'premiere', exits: 'exits' };
+const MODE_CSS = { show: 'show', stage: 'legacy', recap: 'recap', watch: 'watch', profile: 'profile', premiere: 'premiere', exits: 'exits', fx: 'fx' };
 const MODES = {};
 const loadTag = el => new Promise((ok, no) => { el.onload = ok; el.onerror = () => { el.remove(); no(new Error('Не загрузилось, попробуйте ещё раз')); }; document.head.append(el); });
 const once = (key, load) => (MODES[key] ||= load().catch(e => { delete MODES[key]; throw e; }));
@@ -337,7 +337,16 @@ function syncWheel() {
   const on = activeFilms(), list = winHold ? state.films.filter(f => f.id === winHold || on.includes(f)) : on; // победитель стоит на кольце, пока сцена его не заберёт (scene.js)
   const W = viewWeights(list);
   wheel.front?.(winHold || state.front); // на стоянке под меткой у всех один фильм
-  wheel.setItems(list.map(f => wheelItem(f, W.get(f.id))));
+  wheel.setItems(markLast(list.map(f => wheelItem(f, W.get(f.id)))));
+}
+// лицо над постером: на выбывании у человека остался последний фильм, а было их больше
+function markLast(items) {
+  if (!state.eliminated.length || items.length < 3) return items;
+  const byId = new Map(state.films.map(f => [f.id, f])), who = id => { const f = byId.get(id); return f ? personOf(f) : ''; }, left = new Map();
+  for (const i of items) left.set(who(i.id), (left.get(who(i.id)) || 0) + 1);
+  const lost = new Set(state.eliminated.map(who));
+  if (left.size > 1) for (const i of items) { const pid = who(i.id); if (left.get(pid) === 1 && lost.has(pid)) { i.face = pid; faceOf(pid, byId.get(i.id).addedBy || ''); } }
+  return items;
 }
 
 function runSpin(spin) {
@@ -347,9 +356,10 @@ function runSpin(spin) {
   const byId = new Map(state.films.map(f => [f.id, f]));
   stopTrick();
   const elapsed = Date.now() + serverOffset - spin.startedAt, trick = spin.trick;
-  const list = spin.snapshot.filter(s => byId.has(s.id)).map(s => wheelItem(byId.get(s.id), s.weight));
+  const list = markLast(spin.snapshot.filter(s => byId.has(s.id)).map(s => wheelItem(byId.get(s.id), s.weight)));
   const back = trick?.kind === 'back' && elapsed < -3500 && byId.has(trick.id); // обманка «Вернулся»: этот фильм встанет на колесо у всех на глазах
   wheel.setItems(back ? list.filter(i => i.id !== trick.id) : list, { snap: true });
+  wheel.hide?.(null); // выбывшие с кольца уже сняты, прятать некого
   // у кого-то на кольце есть выход: файл грузится сейчас, чтобы у победителя не ждать
   if (spin.snapshot.some(s => byId.has(s.id) && (prof(personOf(byId.get(s.id))).exit || 'none') !== 'none')) mode('exits');
   closeWin();
@@ -396,10 +406,10 @@ function runSpin(spin) {
     if (!state.series || spin.stage === 'final') setCine(false);
     render();
   };
-  const fake = trick && trick.kind !== 'back'; // встанет, но это ещё не конец (scene.js playTrick)
-  wheel.spin(fake ? { ...spin, filmId: trick.id, offset: trick.offset } : spin, state.angle, elapsed, () => {
+  const show = trick && trick.kind !== 'back'; // встанет, но это ещё не конец (scene.js playTrick). run — остановка ложная, колесо поедет дальше
+  wheel.spin(show && trick.run ? { ...spin, filmId: trick.id, offset: trick.offset } : spin, state.angle, elapsed, () => {
     if (live) landFx();
-    if (fake) playTrick(spin, () => { landFx(); settle(); }); else settle();
+    if (show) playTrick(spin, () => { if (trick.run) landFx(); settle(); }); else settle();
   });
   render();
 }
@@ -449,15 +459,17 @@ function showResult(msg) {
   if (msg.mode !== 'elimination') holdWin(f, msg.mode === 'final');
   if (msg.mode !== 'elimination' && settings.music) { clearTimeout(winSfxTimer); winSfxTimer = setTimeout(() => Sfx.win(), msg.mode === 'final' ? 1700 : 0); }
   if (msg.mode === 'elimination') {
+    const more = (msg.more || []).map(filmOf).filter(Boolean);
     if (settings.sound) Sfx.out();
-    flashOut(f);
+    flashOut(f, more);
     // на разгоне хватает зачёркнутого названия и падающего постера, окно — когда осталось от двух до пяти.
     // В финале окна нет: проигравший падает, а победитель следом вылетает из открытого колеса
-    const withModal = settings.showOut && msg.left <= 5 && msg.left > 1;
-    if (wheel.hidden?.has(f.id) || wheel.lost === f.id) { setTimeout(() => { if (wheel.hidden?.has(f.id)) wheel.hide(null); }, 1000); return; } // пропал в темноте (обманка): падать уже нечему
-    hitWheel(withModal ? null : f);
+    const withModal = settings.showOut && msg.left <= 5 && msg.left > 1 && !more.length;
+    if (msg.last && msg.left > 1) farewell(f, msg.last, withModal ? 3100 : 1000);
+    if (wheel.hidden?.has(f.id) || wheel.lost.has(f.id)) { setTimeout(() => hideOn(f.id, false), 1000); return; } // пропал в темноте (обманка): падать уже нечему
+    hitWheel(withModal ? null : f, msg.way, more, msg.left);
     if (!withModal) return;
-    showWin(f, 'out', msg.left);
+    showWin(f, 'out', msg.way);
     if (msg.left > 1) setTimeout(() => closeWin(f.id), 2300);
   } else if (msg.mode === 'final') {
     clearTimeout(finalTimer);
@@ -489,7 +501,7 @@ function render() {
   if (!v.spinning && !state.series && !filmOn) setCine(false);
   // серию остановили между прокрутами: этап выбывания больше не держим (после финала его снимает таймер окна победителя)
   if (!v.spinning && !state.series && document.body.dataset.stage && document.body.dataset.stage !== 'final') setStage(null);
-  if (elimView()) mode('show'); // заставки нужны по секундам — грузим заранее
+  if (elimView()) { mode('show'); if (!reduceMotion && !MODES.fx) mode('fx', () => Fx.warm(() => !wheel.anim)); } // заставки и вылеты нужны по секундам — грузим заранее
   renderScene(v);
   renderPanels(v);
   const quiz = Boolean(state.quiz), karaoke = Boolean(state.karaoke) && !quiz;

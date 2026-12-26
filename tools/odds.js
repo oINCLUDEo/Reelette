@@ -71,29 +71,34 @@ function series(size, runs) {
   const films = Array.from({ length: size }, (_, i) => film('f' + i, authors[i % 7 % 4], i % 5 ? {} : { votes: ['gX'] }));
   Object.assign(r, { mods: {}, startTrack: null });
   const list = films, W = S.chanceWeights({ ...r, films }, list), sum = list.reduce((a, f) => a + W.get(f.id), 0);
-  const wins = new Map(list.map(f => [f.id, 0])), kinds = { stuck: 0, dark: 0, back: 0 }; let bad = 0, none = 0, returned = 0, backWins = 0;
+  const wins = new Map(list.map(f => [f.id, 0])), kinds = {}; let lasts = 0, bad = 0, none = 0, returned = 0, backWins = 0;
   for (let k = 0; k < runs; k++) {
     Object.assign(r, { films: films.map(f => ({ ...f, votes: [...f.votes] })), history: [], past: [], eliminated: [], plan: null, spin: null, mods: {}, months: {} });
-    const chapters = [], at = []; let last = null, n = 0;
+    const chapters = [], at = [], had = {}; for (const f of films) had[f.addedById] = (had[f.addedById] || 0) + 1; let last = null, n = 0, way = null;
     while (!r.history.length) {
       if (++n > size + 5 || S.startSpin(r, { mode: 'elimination', auto: false })) { bad++; break; }
       clearTimeout(S.runtime(r).finish);
       const s = r.spin, t = s.trick, out = s.filmId, before = r.eliminated.length;
       if (s.chapter) chapters.push(s.chapter);
       if (t) {
-        kinds[t.kind]++; at.push(n); if (t.kind === 'back') last = t.id;
-        if (s.left < 3 || s.left > 30 || t.id === out && t.kind !== 'back' || !s.snapshot.some(f => f.id === t.id)) bad++;
+        kinds[t.kind] = (kinds[t.kind] || 0) + 1; at.push(n); if (t.kind === 'back') last = t.id;
+        if (s.left < 3 || s.left > 30 || t.id === out && t.kind !== 'back' || (t.ids || [t.id]).some(id => !s.snapshot.some(f => f.id === id)) || t.ids?.includes(out)) bad++;
+        if (t.ids && new Set(t.ids).size !== t.ids.length) bad++;
       }
+      // «последний фильм человека»: у автора на колесе один фильм, а начинал он хотя бы с двумя
+      const by = id => films.find(f => f.id === id).addedById, one = s.snapshot.filter(f => by(f.id) === by(out)).length === 1 && had[by(out)] > 1 && s.left > 2;
+      if (Boolean(s.last) !== one) bad++; if (s.last) lasts++;
+      if (!s.way || s.way === way && !t?.ids) bad++; way = s.way;
       S.finishSpin(r, s.sid);
-      if (r.eliminated.length !== before + 1 && r.eliminated.length || !r.history.length && r.eliminated.at(-1) !== out) bad++;
+      const gone = [out, ...(t?.ids || [])]; if (!r.history.length && (r.eliminated.length !== before + gone.length || !gone.every(id => r.eliminated.includes(id)))) bad++;
     }
-    if (new Set(chapters).size !== chapters.length || at.some((x, i) => i && x - at[i - 1] < 2)) bad++;
+    if (new Set(chapters).size !== chapters.length || at.some((x, i) => i && x - at[i - 1] < 2)) { bad++; if (bad < 3) console.log("  главы", chapters.join(), "события на прокрутах", at.join()); }
     if (!at.length) none++; if (last) { returned++; if (r.history[0]?.film.id === last) backWins++; }
     if (r.history[0]) wins.set(r.history[0].film.id, wins.get(r.history[0].film.id) + 1);
   }
   const worst = Math.max(...list.map(f => { const p = W.get(f.id) / sum; return Math.abs(wins.get(f.id) / runs - p) / Math.sqrt(p * (1 - p) / runs); }));
-  console.log(`\nСерия из ${size}: ${runs} раз. Обманок на серию ${((kinds.stuck + kinds.dark + kinds.back) / runs).toFixed(2)}, без них ${(none / runs * 100).toFixed(0)}%, вернувшийся победил в ${returned ? (backWins / returned * 100).toFixed(0) : 0}% `, kinds);
-  check(bad === 0, `серия из ${size}: каждый прокрут выбивает ровно одного, главы не повторяются, обманки не подряд (${bad})`);
+  console.log(`\nСерия из ${size}: ${runs} раз. Событий на серию ${(Object.values(kinds).reduce((a, b) => a + b, 0) / runs).toFixed(2)} (${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(', ')}), прощаний с людьми ${(lasts / runs).toFixed(2)}, без них ${(none / runs * 100).toFixed(0)}%, вернувшийся победил в ${returned ? (backWins / returned * 100).toFixed(0) : 0}% `);
+  check(bad === 0, `серия из ${size}: выбывают ровно те, кого назвал сервер, главы не повторяются, события не подряд (${bad})`);
   check(worst < 4.2, `серия из ${size}: победитель по обычным шансам, худшее отклонение ${worst.toFixed(1)}σ`);
 }
 

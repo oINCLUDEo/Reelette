@@ -16,6 +16,9 @@ class Wheel {
     this.images = new Map();
     this.dirty = true;
     this.curId = null;
+    this.lost = new Map();     // выбитые секторы: id → когда; на их месте просвет
+    this.faces = new Map();    // человек → его лицо картинкой (scene.js faceOf): кружок над фильмом, который у него последний
+    this.pair = null;          // «Двойной вылет»: id → яркость; эти двое стоят по обе стороны метки
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches; // без вспышек ламп
     this.readColors();
     this.textW = new Map(); // ширина подписи кеглем 100px: ширина текста растёт с кеглем линейно, мерить каждую сборку незачем
@@ -58,10 +61,10 @@ class Wheel {
     const byId = new Map(prev.map(i => [i.id, i]));
     const next = [];
     const seen = new Set();
-    if (this.lost != null && performance.now() - this.lostAt > 1500 && list.some(f => f.id === this.lost)) this.lost = null; // выбывшего вернули
+    for (const [id, at] of this.lost) if (performance.now() - at > 1500 && list.some(f => f.id === id)) this.lost.delete(id); // выбывшего вернули
     for (const f of list) {
       const old = byId.get(f.id);
-      next.push({ id: f.id, title: f.title, poster: f.poster, color: f.color, finish: f.finish, w: old ? old.w : (snap ? f.weight : 0), target: f.weight });
+      next.push({ id: f.id, title: f.title, poster: f.poster, color: f.color, finish: f.finish, face: f.face, w: old ? old.w : (snap ? f.weight : 0), target: f.weight });
       seen.add(f.id);
       if (f.poster) this.loadImage(f.poster);
     }
@@ -79,7 +82,7 @@ class Wheel {
     // (музыка, чат, оценки), а пересборка с постерами — самое дорогое в кадре. Новые веса перетекают в frame(), он и пересоберёт
     const same = !snap && next.length === prev.length && next.every((n, i) => {
       const o = prev[i];
-      return o.id === n.id && o.title === n.title && o.poster === n.poster && o.color === n.color && o.finish === n.finish && !o.dying === !n.dying;
+      return o.id === n.id && o.title === n.title && o.poster === n.poster && o.color === n.color && o.finish === n.finish && o.face === n.face && !o.dying === !n.dying;
     });
     if (!same) this.dirty = true;
   }
@@ -130,7 +133,7 @@ class Wheel {
     const target = Wheel.endAngle(spin);
     const from = fromAngle;
     const delta = ((target - from) % 1 + 1) % 1;
-    const to = from + spin.turns + delta;
+    const to = spin.back ? from - spin.turns - 1 + delta : from + spin.turns + delta; // back — «Перемотка»: колесо едет назад
     const dur = Math.max(1, spin.duration * 1000); // при нулевой длительности колесо встаёт сразу
     if (elapsedMs >= dur) { this.rot = target; this.anim = null; this.mood = null; done?.(); return; }
     const { k, wind, back } = Wheel.feel(spin.stage);
@@ -341,7 +344,7 @@ class Wheel {
     const T = this.total; let acc = 0;
     for (const it of this.items) {
       const span = it.w / T * Math.PI * 2, mid = -Math.PI / 2 + (acc + it.w / 2) / T * Math.PI * 2; acc += it.w;
-      if (span <= 0.0005 || it.id === this.lost) continue; // место выбитого пусто, соседи сходятся на него
+      if (span <= 0.0005 || this.lost.has(it.id)) continue; // место выбитого пусто, соседи сходятся на него
       const s = this.wedge(it, span, mid, it.dying ? 1 : rough), k = span >= Math.PI ? 1 : 2 * this.geom().R * Math.sin(span / 2) / s.chord;
       g.save(); g.rotate(mid + Math.PI / 2); g.scale(k, 1); g.drawImage(s.cv, -s.cx, -s.cy); g.restore();
     }
@@ -369,11 +372,27 @@ class Wheel {
     const span = it.w / T * Math.PI * 2, mid = -Math.PI / 2 + (acc + it.w / 2) / T * Math.PI * 2, s = this.wedge(it, span, mid, 0.12);
     const box = this.cv.getBoundingClientRect(), px = box.width / this.cv.width, cv = document.createElement('canvas');
     cv.width = s.cv.width; cv.height = s.cv.height; cv.getContext('2d').drawImage(s.cv, 0, 0);
-    this.lost = id; this.lostAt = performance.now(); this.landAt = 0; this.dirty = true;
-    return { cv, width: cv.width * px, height: cv.height * px, left: box.left + box.width / 2 - s.cx * px, top: box.top + box.height / 2 - s.cy * px, turn: mid + Math.PI / 2 + this.rot * Math.PI * 2, origin: `${s.cx * px}px ${s.cy * px}px` };
+    this.lost.set(id, performance.now()); this.landAt = 0; this.dirty = true;
+    const turn = mid + Math.PI / 2 + this.rot * Math.PI * 2, C = [box.left + box.width / 2, box.top + box.height / 2], cs = Math.cos(turn), sn = Math.sin(turn);
+    const q = [[0, 0], [1, 0], [0, 1], [1, 1]].flatMap(([u, v]) => { const x = (u * cv.width - s.cx) * px, y = (v * cv.height - s.cy) * px; return [C[0] + x * cs - y * sn, C[1] + x * sn + y * cs]; }); // четыре угла картинки на экране
+    return { cv, q, width: cv.width * px, height: cv.height * px, left: box.left + box.width / 2 - s.cx * px, top: box.top + box.height / 2 - s.cy * px, turn, origin: `${s.cx * px}px ${s.cy * px}px` };
   }
 
-  mend() { this.lost = null; this.dirty = true; } // выбитый сектор вернулся на место
+  // поверх секторов: кто из двоих под угрозой («Двойной вылет») и лица тех, у кого это последний фильм
+  marks(x) {
+    if (!this.pair && !this.items.some(i => i.face)) return;
+    const { R, S } = this.geom(), T = this.total; let acc = 0;
+    for (const it of this.items) {
+      const a0 = -Math.PI / 2 + acc / T * Math.PI * 2, a1 = a0 + it.w / T * Math.PI * 2, mid = (a0 + a1) / 2, face = this.faces.get(it.face); acc += it.w;
+      if (this.pair && !this.lost.has(it.id)) { x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R, a0, a1); x.closePath(); const k = this.pair[it.id]; x.fillStyle = k == null ? 'rgba(0,0,0,.72)' : k < 1 ? `rgba(0,0,0,${(1 - k) * 0.7})` : `rgba(255,255,255,${(k - 1) * 0.5})`; x.fill(); }
+      if (!face || it.id === this.noFace || it.w <= 0) continue;
+      const r = S * 0.03; x.save(); x.rotate(mid); x.translate(R * 0.995, 0); x.rotate(-mid - this.rot * Math.PI * 2); // стоит прямо, как ни повернись колесо
+      x.beginPath(); x.arc(0, 0, r + S / 300, 0, Math.PI * 2); x.fillStyle = it.color || this.colors.light; if (!this.small) { x.shadowColor = x.fillStyle; x.shadowBlur = S / 50; } x.fill(); x.shadowBlur = 0;
+      x.beginPath(); x.arc(0, 0, r, 0, Math.PI * 2); x.clip(); x.drawImage(face, -r, -r, r * 2, r * 2); x.restore();
+    }
+  }
+  setPair(p) { this.pair = p; this.stale = true; }
+  mend() { this.lost.clear(); this.dirty = true; } // выбитый сектор вернулся на место
 
   draw(now, idx) {
     const { S, c, R, hub } = this.geom();
@@ -392,8 +411,9 @@ class Wheel {
       x.save();
       x.translate(c, c); x.rotate(this.rot * Math.PI * 2);
       if (this.tweened) this.compose(x, 0.12); else x.drawImage(this.cache, -c, -c);
+      this.marks(x);
       // подсветка сегмента под стрелкой
-      if (idx >= 0 && this.items[idx].id !== this.lost) {
+      if (idx >= 0 && !this.lost.has(this.items[idx].id)) {
         let acc = 0;
         const st = total;
         for (let i = 0; i < idx; i++) acc += this.items[i].w;

@@ -200,6 +200,99 @@
     tone(t, { freq: 42, type: 'sine', peak: 0.3, attack: 1.1, decay: 0.5, glide: 98 });
     tone(t, { freq: 63, type: 'triangle', peak: 0.06, attack: 1.1, decay: 0.5, glide: 147 });
   }
+  // ---- вылеты и события выбывания (modes/fx.js, scene.js): у каждого материала свой звук. pace — во сколько раз быстрее обычного идёт сама сцена ----
+  // долгий шум: частота едет от from к to, громкость нарастает attack секунд и спадает decay
+  function wash(t, { from, to = from, q = 0.8, peak, attack, decay, type = 'bandpass', dest = master }) {
+    const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), end = t + attack + decay;
+    src.buffer = noise; src.loop = true; f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, end);
+    env(g, t, peak, attack, decay); src.connect(f).connect(g).connect(dest); src.start(t, Math.random() * 0.4); src.stop(end + 0.05);
+  }
+  const some = (n, f) => { for (let i = 0; i < n; i++) f(i, Math.random()); };
+  // огонь: вспыхнуло, гудит, трещит
+  function burn(pace = 1) {
+    ac(); const t = ctx.currentTime, L = 1.25 / pace;
+    wash(t, { from: 240, to: 700, q: 0.5, peak: 0.55, attack: 0.16, decay: L, type: 'lowpass' });
+    wash(t + 0.03, { from: 900, to: 2600, peak: 0.17, attack: 0.3 / pace, decay: L * 0.8 });
+    some(26, (i, r) => noiseHit(t + 0.08 + r * L, { freq: 1500 + Math.random() * 4200, q: 6, peak: 0.14 + 0.45 * Math.random() ** 3, decay: 0.012 + 0.02 * Math.random() }));
+  }
+  // стекло: треск, миг тишины, взрыв и звон осколков
+  function glass(pace = 1) {
+    ac(); const t = ctx.currentTime, b = t + 0.30 / pace;
+    noiseHit(t, { freq: 3800, q: 2, peak: 0.3, decay: 0.03 }); some(7, (i, r) => noiseHit(t + 0.012 + r * 0.14, { freq: 3000 + Math.random() * 3500, q: 7, peak: 0.12, decay: 0.014 }));
+    noiseHit(b, { freq: 2600, type: 'highpass', q: 0.5, peak: 0.3, decay: 0.24 }); wash(b, { from: 6500, to: 3200, q: 0.7, peak: 0.10, attack: 0.004, decay: 0.7 / pace, type: 'highpass' });
+    tone(b, { freq: 150, type: 'sine', peak: 0.28, attack: 0.002, decay: 0.2, glide: 52 });
+    some(16, (i, r) => tone(b + 0.02 + r ** 1.6 * 0.85 / pace, { freq: 2300 + Math.random() * 4600, type: 'sine', peak: 0.012 + 0.034 * (1 - r), attack: 0.001, decay: 0.09 + 0.25 * Math.random() }));
+  }
+  // пыль: сухой шорох на ветру
+  function dust(pace = 1) {
+    ac(); const t = ctx.currentTime;
+    wash(t, { from: 700, to: 3400, q: 0.9, peak: 0.13, attack: 0.45 / pace, decay: 0.95 / pace }); wash(t + 0.1, { from: 5200, to: 8200, peak: 0.045, attack: 0.5 / pace, decay: 0.8 / pace, type: 'highpass' });
+    tone(t, { freq: 196, type: 'sine', peak: 0.05, attack: 0.3, decay: 0.9 / pace, glide: 110 });
+  }
+  // короткий разряд: k — сила
+  function zap(k = 1) {
+    ac(); const t = ctx.currentTime;
+    some(Math.round(4 + 7 * k), (i, r) => noiseHit(t + r * 0.09, { freq: 2400 + Math.random() * 3600, q: 3, peak: 0.36 * k, decay: 0.012 }));
+    tone(t, { freq: 118 + Math.random() * 14, type: 'sawtooth', peak: 0.09 * k, attack: 0.002, decay: 0.08 });
+  }
+  // разряд: трещит по краю, щелчок — и картинка схлопнулась
+  function volt(pace = 1) {
+    ac(); const t = ctx.currentTime, b = t + 0.38 / pace;
+    for (let i = 0; i < 4; i++) setTimeout(zap, i * 95 / pace, 0.5 + 0.15 * i);
+    tone(b, { freq: 2600, type: 'sine', peak: 0.12, attack: 0.002, decay: 0.24, glide: 60 }); tone(b, { freq: 90, type: 'sine', peak: 0.26, attack: 0.002, decay: 0.24, glide: 38 });
+    noiseHit(b, { freq: 1800, q: 0.7, peak: 0.24, decay: 0.09 }); tone(b + 0.27 / pace, { freq: 3100, type: 'sine', peak: 0.04, attack: 0.001, decay: 0.3 });
+  }
+  // оба сразу: удар грома
+  function thunder() {
+    volt(1); const t = ctx.currentTime + 0.38;
+    tone(t, { freq: 78, type: 'sine', peak: 0.5, attack: 0.004, decay: 1.1, glide: 30 }); wash(t, { from: 1400, to: 110, q: 0.4, peak: 0.34, attack: 0.006, decay: 1.2, type: 'lowpass' });
+  }
+  // лампа втягивает: гул вверх и хлопок света
+  function pull(pace = 1) {
+    ac(); const t = ctx.currentTime, b = t + 0.66 / pace;
+    tone(t, { freq: 82, type: 'triangle', peak: 0.16, attack: 0.55 / pace, decay: 0.12, glide: 620 }); wash(t, { from: 380, to: 5200, q: 1.4, peak: 0.14, attack: 0.56 / pace, decay: 0.12 });
+    tone(b, { freq: hz(76), type: 'sine', peak: 0.10, attack: 0.003, decay: 0.7 }); tone(b, { freq: hz(83), type: 'sine', peak: 0.05, attack: 0.003, decay: 0.9 }); tone(b, { freq: 120, type: 'sine', peak: 0.18, attack: 0.002, decay: 0.2, glide: 55 });
+  }
+  // щелчок пальцев в тишине
+  function snap() {
+    ac(); const t = ctx.currentTime;
+    noiseHit(t, { freq: 1700, q: 1.6, peak: 0.55, decay: 0.045 }); noiseHit(t + 0.004, { freq: 3300, q: 2, peak: 0.3, decay: 0.03 }); tone(t, { freq: 940, type: 'triangle', peak: 0.12, attack: 0.001, decay: 0.05, glide: 420 });
+    for (let i = 1; i < 6; i++) noiseHit(t + i * 0.055, { freq: 1500, q: 1.2, peak: 0.13 / i, decay: 0.09 }); tone(t + 0.03, { freq: 62, type: 'sine', peak: 0.34, attack: 0.02, decay: 1.4, glide: 34 });
+  }
+  // металл о металл: постер заклинило в столе (три рывка, как искры в modes/fx.js)
+  function grind() {
+    ac(); const t = ctx.currentTime;
+    for (const [d, L, k] of [[0, 0.42, 1], [0.42, 0.34, 0.8], [0.93, 0.12, 0.7]]) {
+      wash(t + d, { from: 2300, to: 1500, q: 9, peak: 0.24 * k, attack: 0.01, decay: L }); wash(t + d, { from: 4100, to: 3300, q: 12, peak: 0.12 * k, attack: 0.01, decay: L * 0.8 });
+      tone(t + d, { freq: 170, type: 'sawtooth', peak: 0.05 * k, attack: 0.004, decay: L * 0.7, glide: 120 }); tone(t + d, { freq: 88, type: 'sine', peak: 0.26 * k, attack: 0.003, decay: 0.16, glide: 46 });
+    }
+  }
+  // плёнку крутят назад sec секунд: клавиша, визг ленты, клавиша
+  function rewind(sec) {
+    ac(); const t = ctx.currentTime, click = x => { noiseHit(x, { freq: 1100, q: 1.4, peak: 0.3, decay: 0.035 }); tone(x, { freq: 130, type: 'sine', peak: 0.2, attack: 0.002, decay: 0.09, glide: 70 }); };
+    click(t); click(t + sec);
+    const o = ctx.createOscillator(), w = ctx.createOscillator(), wg = ctx.createGain(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(260, t + 0.05); o.frequency.exponentialRampToValueAtTime(1500, t + sec * 0.45); o.frequency.exponentialRampToValueAtTime(420, t + sec);
+    w.type = 'square'; w.frequency.value = 17; wg.gain.value = 170; w.connect(wg).connect(o.frequency); bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 1.1;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.055, t + 0.12); g.gain.setValueAtTime(0.055, t + sec - 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + sec);
+    o.connect(bp).connect(g).connect(master); o.start(t); w.start(t); o.stop(t + sec + 0.05); w.stop(t + sec + 0.05);
+    wash(t + 0.05, { from: 1800, to: 5200, q: 0.8, peak: 0.07, attack: 0.3, decay: Math.max(0.2, sec - 0.35) });
+  }
+  // пепел слетается обратно: огонь, пущенный назад
+  function ashes() {
+    ac(); const t = ctx.currentTime;
+    wash(t, { from: 2600, to: 420, q: 0.6, peak: 0.16, attack: 1.15, decay: 0.2 }); some(22, (i, r) => noiseHit(t + r ** 0.6 * 1.2, { freq: 1800 + Math.random() * 3800, q: 6, peak: 0.03 + 0.10 * r, decay: 0.016 }));
+    [57, 64, 69].forEach((n, i) => tone(t + 0.1 * i, { freq: hz(n), type: 'triangle', peak: 0.045, attack: 1.0, decay: 0.7 }));
+  }
+  // портрет в луче лампы: проектор загудел, луч замигал, всё стихло (время — как в modes/fx.js, face)
+  function beam() {
+    ac(); const t = ctx.currentTime;
+    tone(t, { freq: 58, type: 'triangle', peak: 0.12, attack: 0.5, decay: 2.3, glide: 52 }); wash(t, { from: 1100, to: 1300, q: 1.2, peak: 0.03, attack: 0.5, decay: 2.2 });
+    [[0.15, 69], [0.34, 72], [0.53, 76]].forEach(([d, n]) => tone(t + d, { freq: hz(n), type: 'sine', peak: 0.06, attack: 0.05, decay: 1.6 }));
+    some(9, (i, r) => { noiseHit(t + 1.6 + r * 0.8, { freq: 2600, q: 4, peak: 0.13, decay: 0.02 }); }); tone(t + 1.62, { freq: 112, type: 'sawtooth', peak: 0.03, attack: 0.02, decay: 0.75 });
+    tone(t + 2.4, { freq: 420, type: 'sine', peak: 0.10, attack: 0.01, decay: 0.85, glide: 46 }); wash(t + 2.4, { from: 3800, to: 500, peak: 0.06, attack: 0.05, decay: 0.8 }); [[2.45, 64], [2.7, 60], [2.95, 57]].forEach(([d, n]) => tone(t + d, { freq: hz(n), type: 'triangle', peak: 0.05, attack: 0.01, decay: 0.6 }));
+  }
   // сердцебиение, пока финальное колесо доползает: два глухих удара
   function heart() {
     ac();
@@ -316,7 +409,7 @@
   }
 
   window.Sfx = {
-    unlock: ac, tick, beep, win, out, splat, caw, heart, coin, pay, saved, lamp, thud, rise,
+    unlock: ac, tick, beep, win, out, splat, caw, heart, coin, pay, saved, lamp, thud, rise, burn, glass, dust, volt, pull, zap, thunder, snap, grind, rewind, ashes, beam,
     spinStart, spinStop: () => spinStop(false),
     preload: load, songPlay, songFade, film,
   };

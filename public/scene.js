@@ -179,10 +179,11 @@ function roll(el, text, [x, y], still = false, change) {
   old.animate([{ transform: 'none', opacity: 1 }, { transform: to(1), opacity: 0 }], { duration: dur * 0.45, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' }).onfinish = () => old.remove();
   el._anims.push(el.animate([{ transform: to(-1), opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: dur * 0.65, delay: dur * 0.35, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'backwards' }));
 }
-function flashOut(f) {
+const onLeft = (a, b) => { const x = g => (wheel.rect ? wheel.rect(g.id) : wheelSpot(g.id))?.left ?? 0; return x(a) < x(b); };
+function flashOut(f, more = []) {
   outShown = true;
   setFast(false);
-  setCurrent(f.title, { out: true });
+  setCurrent(more.length > 1 ? `${f.title} и ещё ${more.length}` : more.length ? (onLeft(more[0], f) ? [more[0], f] : [f, more[0]]).map(x => x.title).join(' и ') : f.title, { out: true });
   clearTimeout(outTimer);
   outTimer = setTimeout(clearOut, 1800);
 }
@@ -327,12 +328,66 @@ const setRect = (el, r) => Object.assign(el.style, { left: `${r.left}px`, top: `
 // какой сдвиг и масштаб ставят прямоугольник b на место a
 const shift = (a, b) => ({ x: a.left + a.width / 2 - b.left - b.width / 2, y: a.top + a.height / 2 - b.top - b.height / 2, s: a.width / b.width });
 
-// ---------- выбыл: постер встаёт к метке, темнеет и уходит в пол, за ним уже стоит следующий ----------
-let outPo = null, sinkT = 0;
-function hitWheel(f) {
-  if (!f || reduceMotion) return;
-  if (!wheel.rect) return knockOut(f);
-  showOut(f, true);
+// ---------- выбыл: чем фильм уходит, выбирает сервер (spin.way), поэтому у всех на экране одно и то же. Сами материалы — modes/fx.js ----------
+const fxOn = () => !reduceMotion && Boolean(window.Fx?.ok());
+const seedOf = t => { let n = 7; for (const ch of String(t)) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return (n % 9973) / 9973; };
+const filmOf = id => state.films.find(f => f.id === id);
+// картинка 2:3 для фильма, который стоит не у метки или его на колесе нет; big — уже загруженная крупная
+function coverOf(f, big) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), small = f.poster && wheel.images.get(pimg(f.poster)), im = big || (small?.ok ? small : null), w = c.width = big ? 480 : 240, h = c.height = w * 1.5;
+  if (im) { const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, k = Math.max(w / iw, h / ih); g.drawImage(im, (w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k); }
+  else if (wheel.titled) wheel.titled(g, f.title, w, h); else { g.fillStyle = '#35509A'; g.fillRect(0, 0, w, h); }
+  return c;
+}
+const lampSpot = () => { if (wheel.lampAt) return wheel.lampAt(); const b = $('#wheelBox').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; };
+const hideOn = (id, on = true) => { if (!wheel.hide) return; const h = new Set(wheel.hidden || []); if (on) h.add(id); else h.delete(id); wheel.hide(h.size ? [...h] : null); };
+// фильм уходит прямо с колеса: у метки — ровно таким, каким его видно, в глубине кольца (ring) — картинкой по его четырём углам
+function vanish(f, way, { ring = false, ...opt } = {}) {
+  let spot;
+  if (wheel.rect) {
+    if (ring) spot = { q: wheel.corners(f.id), src: coverOf(f), lit: 0.72, far: 2.4 };
+    else { // после остановки кольцо ещё подводит постер к метке: эффект едет вместе с ним, пока фильм на колесе
+      const s = wheel.shot(f.id), big = wheel.next; let r = s?.rect;
+      // встал сбоку, ещё мелким (финал), или за краем экрана (телефон) — снимок был бы мутным или пустым, берём картинку
+      const src = r && !wheel.pair && (r.left < 0 || r.left + r.width > innerWidth || r.width < wheel.rect(f.id, true).width * 0.85) ? coverOf(f, big?.ok && big.of === pimg(f.poster) && big.im) : s?.src;
+      spot = s && { src, rect: () => (r = !wheel.anim && wheel.kept?.has(f.id) && wheel.rect(f.id) || r) };
+    }
+    if (!spot || !ring && !spot.src || ring && !spot.q) return null;
+  } else { const k = wheel.knock(f.id); if (!k) return null; spot = { q: k.q, src: k.cv }; }
+  // пока он уходил, выбывших вернули — постер снова на месте
+  const job = Fx.play(way, [{ ...spot, seed: seedOf(f.id + way) }], { to: lampSpot(), done: () => { if (!state.eliminated.includes(f.id)) { hideOn(f.id, false); wheel.lost.delete(f.id); } }, ...opt });
+  // с кольца постер снимаем, когда холст материалов уже точно на экране, иначе мелькнёт пустое место
+  if (job && wheel.rect) { (wheel.kept ||= new Set()).add(f.id); const sid = spinningSid; requestAnimationFrame(() => requestAnimationFrame(() => { if (spinningSid === sid) hideOn(f.id); })); }
+  return job;
+}
+// чем меньше фильмов, тем медленнее и крупнее уходит каждый
+const wayPace = left => (left > 15 ? 1.45 : left > 5 ? 1.18 : left > 1 ? 1 : 1.1); // в финале за проигравшим сразу выходит победитель
+let outPo = null, sinkT = 0, pinT = 0;
+// more — кто вылетает вместе с ним: «Двойной вылет», «Щелчок»
+function hitWheel(f, way = '', more = [], left = 9) {
+  if (!f) return;
+  if (reduceMotion) { wheel.setPair?.(null); wheel.pin?.(false); return; }
+  const snap = way === 'dust' && more.length > 0;
+  if (way && fxOn()) {
+    const speed = more.length ? 1 : wayPace(left);
+    clearTimeout(pinT); wheel.pin?.(true, f.id); // пока он уходит, следующий не подъезжает
+    if (snap) { snd('snap'); if (!wheel.rect) wheel.setPair(Object.fromEntries([f, ...more].map(g => [g.id, 1]))); if (wheel.pulse) { wheel.pulse.v = 16; more.forEach(g => (wheel.kept ||= new Set()).add(g.id)); wheel.spotlight([f, ...more].map(g => g.id)); } }
+    if (more.length === 1) snd('thunder'); else snd(way, speed);
+    const pair = more.length === 1 ? vanish(more[0], way, { speed }) : null, ok = vanish(f, way, { speed });
+    if (snap) { // пыль поднимается по всему кругу, слева направо
+      const x = g => wheel.corners?.(g.id)?.[0] ?? 0;
+      if (!wheel.rect) more.forEach(g => vanish(g, way, { speed: 0.9 })); // на плоском колесе соседи сходятся сразу, ждать нельзя
+      else [...more].sort((a, b) => x(a) - x(b)).forEach((g, i) => trickT.push(setTimeout(() => { snd('dust', 1.5); vanish(g, way, { ring: true, speed: 1.1 }); }, 460 + i * 260)));
+    }
+    const free = snap ? 1500 + more.length * 260 : more.length ? 950 : Fx.LEN[way] * 620 / speed;
+    clearTimeout(outTimer); outTimer = setTimeout(clearOut, Math.max(1800, free + 500));
+    pinT = setTimeout(() => { wheel.setPair?.(null); wheel.spotlight?.(null); wheel.kept = null; if (!document.body.classList.contains('farewell') && !farewellSoon) wheel.pin?.(false); }, free);
+    if (ok || pair) return;
+    clearTimeout(pinT);
+  }
+  wheel.setPair?.(null); wheel.spotlight?.(null); wheel.pin?.(false);
+  if (!wheel.rect) { knockOut(f); more.forEach(g => knockOut(g)); return; }
+  showOut(f, true); more.forEach(g => hideOn(g.id));
   sinkT = setTimeout(sinkOut, 360);
 }
 // плоское колесо: сектор выбивает из-под метки, он подлетает, кувыркается и падает мимо колеса, а соседи сходятся на его место
@@ -350,13 +405,13 @@ function knockOut(f, hang) {
   fly(0, 0.3, 420, 'cubic-bezier(.2, .8, .3, 1)');
   return () => { fly(0.3, 0, 420, 'cubic-bezier(.5, 0, .3, 1)').onfinish = () => { cv.remove(); wheel.mend(); }; };
 }
-// quick — без показа; «показывать выбывших» держит постер две секунды (убирает closeWin из room.js). Низ обёртки — линия пола
-function showOut(f, quick = false) {
+// без материалов (не загрузились, нет WebGL2) постер встаёт к метке и уходит в пол. quick — без показа; «показывать выбывших» держит постер две секунды (убирает closeWin из room.js). Низ обёртки — линия пола
+function showOut(f, quick = false, way = '') {
   sinkOut();
   const from = posterAt(f.id), r = wheel.rect?.(f.id, true) || flatSpot(), wrap = mkEl('<div class="po-out"></div>'), el = posterEl(f, r);
   wrap.style.height = `${r.top + r.height}px`; wrap.append(el); $('#room').append(wrap);
   if (wheel.rect) wheel.hide(f.id); else wheel.knock(f.id);
-  outPo = { id: f.id, wrap, el, h: r.height };
+  outPo = { id: f.id, f, wrap, el, h: r.height, way };
   Motion.to(el, quick ? { x: 0, y: 0, s: 1 } : { x: 0, y: -r.height * 0.05, s: 1.1 }, { from: shift(from, r), response: 0.5, bounce: quick ? 0 : 0.1 });
   clearTimeout(outTimer); outTimer = setTimeout(clearOut, quick ? 1050 : 2500); // зачёркнутое название стоит вместе с постером
 }
@@ -365,69 +420,161 @@ const flatSpot = () => { const b = $('#wheelBox').getBoundingClientRect(), w = b
 function sinkOut() {
   clearTimeout(sinkT);
   if (!outPo) return;
-  const { id, wrap, el, h } = outPo; outPo = null;
+  const { id, f, wrap, el, h, way } = outPo; outPo = null;
+  if (way && fxOn()) { // постоял крупно — и ушёл тем же материалом
+    const r = el.getBoundingClientRect(), big = el.querySelector('.on');
+    if (Fx.play(way, [{ rect: r, src: coverOf(f, big), seed: seedOf(id + way) }], { to: lampSpot() })) { snd(way); wrap.remove(); return; }
+  }
   if (wheel.rect) el.classList.add('dim'); // уходит в пол, а у плоского колеса пола нет — гаснет на месте
   Motion.to(el, wheel.rect ? { x: 0, y: h * 1.2, s: 1 } : { x: 0, y: 0, s: 0.8, o: 0 }, { response: wheel.rect ? 0.8 : 0.4 }).then(() => { wrap.remove(); if (wheel.hidden?.has(id)) wheel.hide(null); });
 }
 
-// ---------- обманки выбывания (server.js TRICKS): всё как при настоящем вылете, но фильм остаётся ----------
-// Шаги считаются от времени сервера, поэтому у всех на экране одно и то же. Зашедший посреди обманки видит только её конец
-let trickT = [];
+// ---------- события выбывания (server.js TRICKS) ----------
+// Шаги считаются от времени сервера, поэтому у всех на экране одно и то же. Зашедший посреди события видит только его конец
+let trickT = [], trickFx = [];
 function runSteps(steps, since) { trickT = steps.filter(([t]) => t > since - 200).map(([t, fn]) => setTimeout(fn, t - since)); }
-const snd = name => { if (settings.sound) Sfx[name](); };
+const snd = (name, ...a) => { if (settings.sound) Sfx[name](...a); };
 const holdTitle = (f, out) => { setFast(false); outShown = true; clearTimeout(outTimer); setCurrent(f.title, { out }); updateNow(f); }; // держится, пока его не сменит следующий шаг
+const ease = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const TRICK_PLAY = {
+  // «Застрял»: уходит в стол, заклинивает, из щели бьют искры, рвётся вниз ещё раз — и стол его выплёвывает
+  stuck({ f }) {
+    let back = () => {};
+    return [[150, () => { snd('out'); holdTitle(f, true); }], ...(reduceMotion ? [] : [[160, () => { back = stick(f); }]]), [1750, () => { back(); snd('saved'); holdTitle(f, false); }]];
+  },
+  // «Свет погас»: в темноте дважды мигает, и во второй раз одного уже нет
+  dark({ f, gone }) {
+    const dark = on => { if (reduceMotion) return; document.body.classList.toggle('lights-out', on); wheel.light?.(on ? 'dark' : 'focus'); snd('lamp'); if (!on) wheel.land(); };
+    const blink = ms => { if (reduceMotion) return; snd('zap', 0.5); if (wheel.blink) return wheel.blink(ms); const c = document.body.classList; c.remove('lights-out'); setTimeout(() => c.add('lights-out'), ms); };
+    return [[150, () => { snd('out'); holdTitle(f, true); }], [800, () => dark(true)], [1150, () => blink(70)], [1350, () => { snd('thud'); if (wheel.rect) hideOn(gone); else wheel.knock(gone); }], [1700, () => blink(80)], [2150, () => { dark(false); holdTitle(f, false); }]];
+  },
+  // «Перемотка»: фильм разбился, осколки повисли, и плёнку крутят назад: стекло собирается, колесо едет в обратную сторону
+  rewind({ f, spin }) {
+    const wait = spin.trick.wait, end = wait + spin.trick.run;
+    return [[150, () => {
+      snd('out'); holdTitle(f, true); if (!fxOn()) return;
+      snd('glass'); const hang = 0.92;
+      const j = vanish(f, 'glass', { clock: r => (r < hang ? r : r < 1.25 ? hang + (r - hang) * 0.12 : r < 2.15 ? (hang + 0.04) * (1 - ease((r - 1.25) / 0.9) ** 1.3) : null), done: () => { hideOn(f.id, false); wheel.mend(); } });
+      if (j) trickFx.push(j);
+    }], [1250, () => {
+      snd('rewind', end - 1.25); if (!fxOn()) return;
+      document.body.classList.add('tape');
+      const slim = innerWidth < 768, j = Fx.play('tape', [{ rect: { left: 0, top: 0, width: innerWidth, height: innerHeight }, from: sceneShot, x: slim ? 24 : 40, y: slim ? 48 : 64, run: t => -t * 1.1 - ease(t / 2) * t * 0.5, power: t => ease(t / 0.14) * (1 - ease((t - end + 1.25 - 0.1) / 0.35)) }], { clock: r => (r > end - 1.25 + 0.5 ? null : r), done: () => document.body.classList.remove('tape') });
+      if (j) trickFx.push(j);
+    }], [2150, () => { snd('saved'); holdTitle(f, false); }]];
+  },
+  // «Двойной вылет»: метка ровно между двумя, свет мечется от одного к другому всё быстрее, между ними бьёт разряд
+  double({ spin }) {
+    const a = filmOf(spin.filmId), b = filmOf(spin.trick.ids[0]); if (!a || !b) return [];
+    const right = spin.offset > 0.5, L = right ? a : b, Q = right ? b : a, look = k => wheel.setPair({ [L.id]: k <= 0 ? 1 : 0.16, [Q.id]: k >= 0 ? 1 : 0.16 });
+    wheel.pin?.(true); look(0);
+    const say = () => { setFast(false); outShown = true; clearTimeout(outTimer); setCurrent(`${L.title} или ${Q.title}`); updateNow(null); };
+    return [[60, say], ...[420, 760, 1050, 1290, 1480, 1630, 1750].map((t, i) => [t, () => { look(i % 2 ? 1 : -1); snd('zap', 0.35 + i * 0.09); }]), [1860, () => look(0)], [560, () => {
+      if (!fxOn()) return;
+      const edge = (id, side) => { const r = wheel.rect ? wheel.rect(id) : wheelSpot(id); return r && [side > 0 ? r.left + r.width : r.left, r.top + r.height / 2, r.height]; };
+      const p = edge(L.id, 1), q = edge(Q.id, -1); if (!p || !q) return; const h = Math.max(p[2], q[2]), w = Math.max(40, q[0] - p[0]);
+      const j = Fx.play('arc', [{ rect: { left: (p[0] + q[0] - w) / 2, top: p[1] - h / 2, width: w, height: h }, a: p, b: q, power: t => ease(t / 1.35) * (1 - ease((t - 1.65) / 0.2)) }]); if (j) trickFx.push(j);
+    }]];
+  },
+  // «Щелчок»: свет спадает, тишина, сердце — и щелчок пальцев, когда придёт итог (hitWheel)
+  snap({ spin }) {
+    const f = filmOf(spin.filmId); if (!f) return [];
+    wheel.pin?.(true, f.id); if (!reduceMotion) { if (wheel.light) wheel.light('dusk'); else wheel.setPair({ [f.id]: 1 }); }
+    return [[40, () => holdTitle(f, false)], [260, () => snd('heart')], [900, () => snd('heart')]];
+  },
+};
 function playTrick(spin, done) {
-  const { kind, id, wait, run, offset } = spin.trick, f = state.films.find(x => x.id === id), gone = spin.filmId, since = Date.now() + serverOffset - spin.startedAt - spin.duration * 1000;
-  wheel.front?.(id); // под меткой стоит он, пока колесо не поедет дальше
-  const steps = [];
-  if (f && since < 400) {
-    steps.push([150, () => { snd('out'); holdTitle(f, true); }]);
-    if (kind === 'stuck') {
-      let back = () => {};
-      if (!reduceMotion) steps.push([160, () => { back = stick(f); }]);
-      steps.push([1750, () => { back(); snd('saved'); holdTitle(f, false); }]);
-    } else {
-      const dark = on => { if (reduceMotion) return; document.body.classList.toggle('lights-out', on); wheel.light?.(on ? 'dark' : 'focus'); snd('lamp'); if (!on) wheel.land(); };
-      steps.push([800, () => dark(true)], [1350, () => { snd('thud'); if (wheel.rect) wheel.hide(gone); else wheel.knock(gone); }], [2150, () => { dark(false); holdTitle(f, false); }]);
-    }
-  }
+  const { kind, id, wait, run, offset } = spin.trick, f = filmOf(id), since = Date.now() + serverOffset - spin.startedAt - spin.duration * 1000;
+  if (run) wheel.front?.(id); // под меткой стоит он, пока колесо не поедет дальше
+  const steps = since < 400 && (f || !run) ? TRICK_PLAY[kind]?.({ f, spin, gone: spin.filmId }) || [] : [];
   steps.push([wait * 1000, () => {
-    trickT = []; outShown = false;
+    trickT = []; if (!run) return done(); // вылетает тот, на ком встали: дальше — итог
+    outShown = false;
     // съезжает на соседа или на пустое место — там прокрут и кончается на самом деле
-    wheel.spin({ ...spin, turns: 0, duration: run, stage: null, nudge: true }, Wheel.endAngle({ ...spin, filmId: id, offset }), Math.max(0, Date.now() + serverOffset - spin.startedAt - (spin.duration + wait) * 1000), done);
+    wheel.spin({ ...spin, turns: kind === 'rewind' ? 1 : 0, back: kind === 'rewind', duration: run, stage: null, nudge: true }, Wheel.endAngle({ ...spin, filmId: id, offset }), Math.max(0, Date.now() + serverOffset - spin.startedAt - (spin.duration + wait) * 1000), done);
   }]);
   runSteps(steps, since);
 }
+// вся сцена картинкой, для «Перемотки». Объёмное колесо отдаёт свой холст, если уже нарисовало этот кадр
+let flatShot = null;
+function sceneShot(frame) {
+  if (wheel.rect) { if (wheel.drawnAt !== frame) wheel.draw(); return wheel.cv; }
+  const k = Math.min(1, 480 / innerWidth), c = flatShot ||= document.createElement('canvas'), g = c.getContext('2d'), b = $('#wheelBox').getBoundingClientRect();
+  c.width = innerWidth * k; c.height = innerHeight * k; g.fillStyle = getComputedStyle(document.body).backgroundColor; g.fillRect(0, 0, c.width, c.height); g.drawImage(wheel.cv, b.left * k, b.top * k, b.width * k, b.height * k); return c;
+}
+// сектор плоского колеса у метки: где он примерно на экране
+const wheelSpot = id => { const p = wheelPoint(id), w = p && p.w * 0.1; return p && { left: p.x - w / 2, top: p.y - w, width: w, height: w * 2 }; };
 // фильм уходит вниз и застревает на полпути; в ответе — функция, которая вернёт его на место
 function stick(f) {
   if (!wheel.rect) return knockOut(f, true) || (() => {});
   showOut(f, true); clearTimeout(outTimer);
-  const { wrap, el, h } = outPo;
+  const { wrap, el, h } = outPo, shake = deg => el.animate([0, -1, 0.8, -0.5, 0].map(k => ({ rotate: `${k * deg}deg` })), { duration: 260, easing: 'ease-out' });
   sinkT = setTimeout(() => {
     el.classList.add('dim'); Motion.to(el, { x: 0, y: h * 0.56, s: 1 }, { response: 0.6 });
-    sinkT = setTimeout(() => { Motion.to(el, { x: 0, y: h * 0.5, s: 1 }, { response: 0.16, bounce: 0.5 }); }, 850); // дёрнулся
+    trickT.push(setTimeout(() => { // дошёл до середины и встал
+      const r = wheel.rect(f.id, true), j = fxOn() && Fx.play('grind', [{ rect: r, half: r.width / 2 }], { to: { x: r.left + r.width / 2, y: r.top + r.height } });
+      if (j) trickFx.push(j); snd('grind'); shake(1.6); wheel.pulse && (wheel.pulse.v = -7);
+    }, 400));
+    sinkT = setTimeout(() => { Motion.to(el, { x: 0, y: h * 0.5, s: 1 }, { response: 0.16, bounce: 0.5 }); shake(2.4); }, 850); // дёрнулся
   }, 340);
   return () => {
     clearTimeout(sinkT); if (outPo?.el !== el) return;
     outPo = null; el.classList.remove('dim');
-    Motion.to(el, { x: 0, y: 0, s: 1 }, { response: 0.4, bounce: 0.2 }).then(() => { wrap.remove(); if (wheel.hidden?.has(f.id)) wheel.hide(null); wheel.land(); });
+    Motion.to(el, { x: 0, y: 0, s: 1 }, { response: 0.4, bounce: 0.2 }).then(() => { wrap.remove(); hideOn(f.id, false); wheel.land(); });
   };
 }
-// «Вернулся»: лампа тлеет, из-под стола гул, и у метки встаёт фильм, который выбыл давно. list — всё колесо вместе с ним
+// «Вернулся»: лампа тлеет, из-под стола гул, у метки сами собой слетаются искры, и из пепла встаёт фильм, который выбыл давно.
+// Это тот же огонь, пущенный назад. list — всё колесо вместе с ним
 function comeBack(spin, list) {
-  const f = state.films.find(x => x.id === spin.trick.id), left = spin.startedAt - Date.now() - serverOffset;
+  const f = filmOf(spin.trick.id), left = spin.startedAt - Date.now() - serverOffset;
   setCine(true); setFast(false); outShown = true; clearTimeout(outTimer); setCurrent(' ', { still: true }); updateNow(null);
   wheel.light?.('ember'); snd('rise');
-  let card = null;
-  runSteps([[left - 3300, () => {
-    wheel.front?.(f.id); wheel.setItems(list);
-    if (!wheel.rect && !reduceMotion) { card = posterEl(f, flatSpot()); card.classList.add('risen'); $('#room').append(card); Motion.to(card, { s: 1, o: 1, y: 0 }, { from: { s: 0.8, o: 0, y: 60 }, response: 0.6 }); }
-  }], [left - 2500, () => { wheel.light?.('focus'); wheel.land(); snd('saved'); holdTitle(f, false); }],
-  [left - 700, () => { if (card) Motion.to(card, { s: 0.2, o: 0 }, { response: 0.45 }).then(() => card.remove()); trickT = []; }]], 0);
+  let card = null, big = null; const spot = () => wheel.rect?.(f.id, true) || flatSpot();
+  if (f.poster && fxOn()) { const im = new Image(); im.onload = () => { big = im; }; im.src = pimg(f.poster).replace('kp_small', 'kp').replace(/w342(?=%2F|\/)/, 'w780'); }
+  runSteps([[left - 3600, () => {
+    wheel.front?.(f.id); wheel.setItems(list); if (!fxOn()) return; hideOn(f.id);
+    trickT.push(setTimeout(() => {
+      snd('ashes'); const T = 1.3, j = Fx.play('burn', [{ rect: spot, src: coverOf(f, big), lit: wheel.rect ? 0.95 : 1, seed: seedOf(f.id) }], { clock: r => (r > T ? null : 1.28 * (1 - (r / T) ** 0.85)), done: () => { hideOn(f.id, false); wheel.land(); } });
+      if (j) trickFx.push(j); else hideOn(f.id, false);
+    }, 250));
+  }], [left - 2050, () => {
+    if (!wheel.rect && !reduceMotion) { card = posterEl(f, flatSpot()); card.classList.add('risen'); $('#room').append(card); if (!fxOn()) Motion.to(card, { s: 1, o: 1, y: 0 }, { from: { s: 0.8, o: 0, y: 60 }, response: 0.6 }); }
+    wheel.light?.('focus'); wheel.land(); snd('saved'); holdTitle(f, false);
+  }], [left - 700, () => { if (card) Motion.to(card, { s: 0.2, o: 0 }, { response: 0.45 }).then(() => card.remove()); trickT = []; }]], 0);
+}
+
+// ---------- последний фильм человека ----------
+// Пока он на колесе, над постером едет лицо автора (room.js markLast). Вылетел — лампа, как проектор, показывает это лицо, ободок догорает, как фитиль,
+// луч мигает, и лицо осыпается обратно в лампу
+const faces = new Map(); // человек → холст 256×256
+let farewellSoon = false;
+function faceOf(pid, name) {
+  if (faces.has(pid)) return faces.get(pid);
+  const c = document.createElement('canvas'), g = c.getContext('2d'), url = avatarFor(pid); c.width = c.height = 256; faces.set(pid, c);
+  g.fillStyle = authorColor(pid) || `hsl(${hue(name)} 45% 38%)`; g.fillRect(0, 0, 256, 256); g.fillStyle = '#fff'; g.font = '700 128px "Wix Madefor Display", Manrope, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((name || '?').trim()[0]?.toUpperCase() || '?', 128, 138);
+  const ready = () => { wheel.faces.set(pid, c); if (wheel.wake) { wheel.cells.delete('face ' + pid); wheel.wake(); } else wheel.stale = true; };
+  if (url) { const im = new Image(); im.onload = () => { const k = Math.max(256 / im.naturalWidth, 256 / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; g.drawImage(im, (256 - w) / 2, (256 - h) / 2, w, h); ready(); }; im.src = pimg(url.replace(/size=64$/, 'size=256')); }
+  ready(); return c;
+}
+function farewell(f, { pid, name, people }, wait) {
+  const face = faceOf(pid, name), more = people > 1 ? `В игре ещё ${people} ${plural(people, 'человек', 'человека', 'человек')}` : 'Остались фильмы одного человека';
+  if (!reduceMotion) wheel.pin?.(true, f.id); // место не закрывается: сквозь него видно лампу
+  farewellSoon = true;
+  trickT.push(setTimeout(() => {
+    farewellSoon = false;
+    setFast(false); outShown = true; clearTimeout(outTimer); outTimer = setTimeout(clearOut, 3500);
+    setCurrent(`${name || 'Человек'} вне игры`); $('#nowVote').hidden = true; setHTML($('#nowMeta'), esc(more)); $('#nowMeta').dataset.id = '';
+    if (!fxOn()) return;
+    const lamp = lampSpot(), top = $('#capsule').hidden ? 24 : $('#capsule').getBoundingClientRect().bottom + 12, room = lamp.y - top, r = Math.max(34, Math.min(innerHeight * 0.1, room * 0.28, innerWidth * 0.18)), y = Math.max(top + r + 14, lamp.y - r * 2.7), a = wheel.faceAt?.(f.id) || { x: lamp.x, y: lamp.y - r, r: r * 0.2 };
+    wheel.noFace = f.id; wheel.light?.('ember'); snd('beam'); document.body.classList.add('farewell');
+    const j = Fx.play('face', [{ rect: { left: 0, top: 0, width: innerWidth, height: innerHeight }, src: face, face: t => { const k = 1 - Math.exp(-7 * t) * (1 + 7 * t); return [a.x + (lamp.x - a.x) * k, a.y + (y - a.y) * k - Math.sin(t * 1.7) * r * 0.03, a.r + (r - a.r) * k]; } }], { to: lamp, done: () => { document.body.classList.remove('farewell'); wheel.noFace = null; wheel.pin?.(false); if (wheel.mode === 'ember') wheel.light(document.body.classList.contains('cine') ? 'focus' : 'rest'); } });
+    if (j) trickFx.push(j);
+  }, wait));
 }
 // прокрут оборвался посреди обманки: ничего не должно остаться спрятанным
 function stopTrick() {
   document.body.classList.remove('lights-out');
+  trickFx.splice(0).forEach(j => j.stop()); clearTimeout(pinT); farewellSoon = false; wheel.kept = null; wheel.setPair?.(null); wheel.spotlight?.(null); wheel.pin?.(false); wheel.noFace = null;
   if (!trickT.length) return;
   trickT.forEach(clearTimeout); trickT = []; outShown = false;
   $$('.wedge-out, .risen').forEach(n => n.remove());
@@ -443,8 +590,8 @@ function holdWin(f, final) {
   winHold = f.id;
   if (final) setTimeout(() => { if (winHold === f.id) wheel.turnTo?.(f.id); }, 500);
 }
-function showWin(f, kind) {
-  if (kind === 'out') return showOut(f);
+function showWin(f, kind, way) {
+  if (kind === 'out') return showOut(f, false, way);
   // колесо ещё доезжает (вкладка спала) или только что встало: дать остановке прозвучать
   const wait = wheel.anim ? 200 : landedAt + 650 - performance.now();
   clearTimeout(winT);

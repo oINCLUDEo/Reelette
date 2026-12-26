@@ -514,35 +514,68 @@ function elimPace(n) {
 const CHAPTERS = { 15: 'Топ-15', 5: 'Топ-5' };
 const CHAPTER_INTRO = { 'Топ-15': 3.6, 'Топ-5': 10.5 }; // с; у топ-5 под паузой «Парад пятёрки»: по 1,2 с на фильм
 
-// Обманки выбывания, пока на колесе от 30 до 3 фильмов (клиент — scene.js playTrick, comeBack):
-//   stuck — фильм уходит в стол, застревает и выныривает, а колесо съезжает на соседа; run — сколько секунд едет;
-//   dark — встали на одном, гаснет свет, он цел, а колесо доезжает до пустого места: пропал другой;
-//   back — давно выбывший фильм снова в игре.
+// Чем уходит выбывший (клиент — modes/fx.js): у всех на экране одно и то же, два раза подряд не повторяется. WAY=burn|glass|… в окружении — всегда он, для проверки
+const WAYS = ['burn', 'glass', 'dust', 'volt', 'pull'];
+function nextWay(rt) {
+  const free = WAYS.filter(w => w !== rt.way);
+  return WAYS.includes(process.env.WAY) ? process.env.WAY : free[crypto.randomInt(0, free.length)];
+}
+
+// События выбывания, пока на колесе от 30 до 3 фильмов (клиент — scene.js playTrick, comeBack):
+//   stuck  — фильм уходит в стол, застревает и выныривает, а колесо съезжает на соседа; run — сколько секунд едет;
+//   dark   — встали на одном, гаснет свет, он цел, а колесо доезжает до пустого места: пропал другой;
+//   rewind — фильм разбился, но плёнку отматывают назад вместе с колесом, и оно встаёт на другом;
+//   double — метка встала ровно между двумя, вылетают оба;
+//   snap   — «Щелчок»: вместе с фильмом под меткой в пыль уходят ещё двое–четверо по всему кругу;
+//   back   — давно выбывший фильм снова в игре.
 // Это показ, шансы те же: победитель выбран на старте серии. Поэтому и вернуться он иногда должен сам (dies — на скольких фильмах
-// понарошку выбывает), иначе вернувшийся никогда бы не побеждал. TRICK=stuck|dark|back в окружении — обманка на каждом шаге, для проверки
-const TRICKS = { stuck: { wait: 2.7, run: 1.5 }, dark: { wait: 3.2, run: 1.7 } }; // wait — пауза после ложной остановки, с
-const BACK_INTRO = 4.6;
-function planTricks(n) { // n — сколько фильмов на старте; в ответе число фильмов на колесе → обманка
+// понарошку выбывает), иначе вернувшийся никогда бы не побеждал. TRICK=stuck|dark|… в окружении — событие на каждом шаге, для проверки
+const TRICKS = { stuck: { wait: 2.7, run: 1.5 }, dark: { wait: 3.2, run: 1.7 }, rewind: { wait: 2.5, run: 2.6 }, double: { wait: 2.1, run: 0 }, snap: { wait: 1.3, run: 0 } }; // wait — пауза после остановки, с
+const LINGER = { double: 0.8, snap: 1.8 }; // дольше обычного доигрывают после вылета, с
+const BACK_INTRO = 4.6, LAST_SHOW = 3.7; // LAST_SHOW — прощание с человеком, у которого вылетел последний фильм (клиент — scene.js farewell)
+// влезает ли событие, когда на колесе k фильмов из n. Главы («Топ-15», «Топ-5») нельзя ни сыграть дважды, ни перескочить, полуфинал — тоже
+function fitsTrick(kind, k, n) {
+  if (kind === 'back') return k <= n - 3 && k < 30 && !CHAPTERS[k + 1]; // выбывших к этому времени — хотя бы трое
+  if (kind === 'double') return k >= 5 && !CHAPTERS[k - 1];
+  if (kind === 'snap') return k >= 12 && !CHAPTERS[k - 1] && !CHAPTERS[k - 2];
+  return true;
+}
+function planTricks(n) { // n — сколько фильмов на старте; в ответе число фильмов на колесе → событие
   const at = {}, taken = [], x = crypto.randomInt(0, 100);
-  // глава («Топ-15», «Топ-5») не должна сыграть дважды: вернувшийся не доводит счёт обратно до неё. Выбывших к этому времени — хотя бы трое
-  const fits = (k, kind) => kind !== 'back' || (k <= n - 3 && k < 30 && !CHAPTERS[k + 1]);
   const all = Array.from({ length: Math.max(0, Math.min(n, 30) - 2) }, (_, i) => i + 3);
-  if (process.env.TRICK) { for (const k of all) if (fits(k, process.env.TRICK)) at[k] = process.env.TRICK; return { at }; }
-  const many = n < 6 ? Number(x < 35) : x < 15 ? 0 : x < 70 ? 1 : 2; // в среднем одна за серию
+  if (process.env.TRICK) { for (const k of all) if (fitsTrick(process.env.TRICK, k, n)) at[k] = process.env.TRICK; return { at }; }
+  // чем длиннее серия, тем больше событий; иногда их нет вовсе, чтобы не ждали
+  const many = n < 6 ? Number(x < 35) : x < 10 ? 0 : Math.max(1, (n < 10 ? 1 : n < 20 ? 2 : 3) + (x < 40 ? -1 : x > 80 ? 1 : 0));
   const plan = { at };
   for (const kind of shuffle(Object.keys(TRICKS).concat('back')).slice(0, many)) {
-    const free = all.filter(k => fits(k, kind) && taken.every(t => Math.abs(t - k) > 2)); if (!free.length) continue;
-    const k = free[Math.floor(free.length * (crypto.randomInt(0, 1000) / 1000) ** 2)]; // ближе к концу — чаще: там за фильмы уже болеют
+    const free = all.filter(k => fitsTrick(kind, k, n) && taken.every(t => Math.abs(t - k) > 2)); if (!free.length) continue;
+    const k = free[Math.floor(free.length * (crypto.randomInt(0, 1000) / 1000) ** 1.6)]; // ближе к концу — чаще: там за фильмы уже болеют
     at[k] = kind; taken.push(k);
     if (kind === 'back' && crypto.randomInt(0, 3) === 0) { plan.back = k; plan.dies = Math.min(n, k + 3 + crypto.randomInt(0, 6)); }
   }
   return plan;
 }
+// кто вылетит вместе с фильмом под меткой. Победителя не трогаем, и ни у кого не забираем последний фильм: с человеком прощаются отдельно (lastOf)
+function company(r, kind, list, landed) {
+  const n = list.length, left = new Map(); for (const f of list) left.set(personOf(f), (left.get(personOf(f)) || 0) + 1);
+  const take = f => f.id !== r.plan.winner && left.get(personOf(f)) > 1 && Boolean(left.set(personOf(f), left.get(personOf(f)) - 1));
+  if (!take(landed)) return [];
+  const i = list.indexOf(landed);
+  if (kind === 'double') { const f = shuffle([list[(i + 1) % n], list[(i + n - 1) % n]]).find(take); return f ? [f.id] : []; }
+  const most = Math.min(4, n > 15 ? n - 16 : 4), out = []; // не проскакиваем «Топ-15»
+  for (const f of shuffle(list)) if (f !== landed && out.length < most && take(f)) out.push(f.id);
+  return out.length > 1 ? out : [];
+}
+// у автора это последний фильм на колесе (а начинал он хотя бы с двумя): после вылета он вне игры
+function lastOf(r, list, film) {
+  const pid = personOf(film), mine = list.filter(f => personOf(f) === pid).length, was = r.eliminated.filter(id => { const f = r.films.find(x => x.id === id); return f && personOf(f) === pid; }).length;
+  return list.length > 2 && mine === 1 && was > 0 ? { pid, name: film.addedBy || '', people: new Set(list.map(personOf)).size - 1 } : null;
+}
 // «Вернулся»: кого поднять из выбывших перед этим прокрутом. Последние двое не годятся: о них ещё помнят
 function comeBack(r, n) {
   const p = r.plan; if (!p) return null;
   const away = r.eliminated.includes(p.winner), old = r.eliminated.slice(0, -2);
-  if (p.at[n] !== 'back' && !(away && n <= p.back)) return null; // фильмы удалили, и счёт проскочил нужное число: победителя возвращаем всё равно
+  if ((p.at[n] !== 'back' || p.rest) && !(away && n <= p.back && (!p.rest || n < 4))) return null; // фильмы удалили, и счёт проскочил нужное число: победителя возвращаем всё равно
   delete p.at[n];
   const id = away ? p.winner : old[crypto.randomInt(0, old.length || 1)]; if (!id) return null;
   r.eliminated = r.eliminated.filter(x => x !== id);
@@ -573,14 +606,21 @@ function startSpin(r, { mode, duration, auto, by, delay }) {
     const E = elimWeights(r, list, W), n = list.length;
     landed = (r.plan.dies === n && list.find(f => f.id === r.plan.winner)) || pickWeighted(list.filter(f => f.id !== r.plan.winner), E);
     W = E;
-    const kind = !back && TRICKS[r.plan.at[n]] ? r.plan.at[n] : null, i = list.indexOf(landed);
-    if (kind) {
+    const kind = !back && !r.plan.rest && TRICKS[r.plan.at[n]] ? r.plan.at[n] : null, i = list.indexOf(landed);
+    if (kind === 'double' || kind === 'snap') {
+      delete r.plan.at[n];
+      const ids = company(r, kind, list, landed);
+      if (ids.length) trick = { kind, ...TRICKS[kind], ids }; else if (fitsTrick(kind, n - 1, n + 2) && n > 5) r.plan.at[n - 1] ||= kind; // не с кем — попробуем на следующем
+    } else if (kind) {
       delete r.plan.at[n];
       // ложная остановка — за фильм-два до настоящей, в темноте за два-четыре. Колесо едет в сторону меньших номеров
-      const step = kind === 'stuck' ? 1 + crypto.randomInt(0, 2) : 2 + crypto.randomInt(0, 3);
+      const step = kind === 'dark' ? 2 + crypto.randomInt(0, 3) : 1 + crypto.randomInt(0, kind === 'rewind' ? n - 1 : 2);
       trick = { kind, ...TRICKS[kind], id: list[(i + Math.min(step, n - 1)) % n].id, offset: 0.3 + crypto.randomInt(0, 400) / 1000 };
     }
   }
+
+  if (r.plan) r.plan.rest = Boolean(trick); // после события — обычный прокрут, даже если «Щелчок» сразу довёл счёт до следующего
+  const way = !pace ? null : trick?.kind === 'snap' ? 'dust' : trick?.kind === 'double' ? 'volt' : nextWay(rt); if (way) rt.way = way;
 
   // в финале стрелка встаёт у самой границы сектора: колесо еле доползает или чуть не проскакивает.
   // Исход это не меняет, фильм уже выбран выше.
@@ -590,9 +630,11 @@ function startSpin(r, { mode, duration, auto, by, delay }) {
     startedAt: Date.now() + delay * 1000, delay,
     snapshot: list.map(f => ({ id: f.id, weight: Math.round(W.get(f.id) * 1000) / 1000 })),
     filmId: landed.id,
-    offset: pace?.stage === 'final' ? (crypto.randomInt(0, 2) ? edge : 1 - edge) : 0.12 + (crypto.randomInt(0, 1000) / 1000) * 0.76,
+    offset: trick?.kind === 'double' ? (list[(list.indexOf(landed) + 1) % list.length].id === trick.ids[0] ? 0.999 : 0.001) // ровно между двумя
+      : pace?.stage === 'final' ? (crypto.randomInt(0, 2) ? edge : 1 - edge) : 0.12 + (crypto.randomInt(0, 1000) / 1000) * 0.76,
     turns: pace ? pace.turns : duration ? Math.max(2, Math.round(duration * 0.9)) : 0,
     stage: pace?.stage || null, left: list.length, chapter, trick,
+    ...(pace && { way, last: trick?.ids ? null : lastOf(r, list, landed) }),
   };
   if (duration > 2 && (mode === 'normal' || !r.eliminated.length)) playStart(r, by);
   rt.series = r.spin.auto;
@@ -623,18 +665,19 @@ function finishSpin(r, sid) {
     endStart(r);
     playWinTrack(r, film);
   } else {
-    r.eliminated.push(s.filmId);
+    const more = s.trick?.ids || [], first = !r.eliminated.length;
+    r.eliminated.push(s.filmId, ...more);
     // для итогов: кто вылетает первым и кто проигрывает финал
     const st = monthStats(r);
-    if (r.eliminated.length === 1) st.series++;
-    if (film) {
-      const out = (st.outs[film.id] ||= { title: film.title, poster: film.poster || '', n: 0, first: 0, final: 0 });
+    if (first) st.series++;
+    for (const f of [film, ...more.map(id => r.films.find(x => x.id === id))]) if (f) {
+      const out = (st.outs[f.id] ||= { title: f.title, poster: f.poster || '', n: 0, first: 0, final: 0 });
       out.n++;
-      if (r.eliminated.length === 1) out.first++;
+      if (first) out.first++;
       if (s.left === 2) out.final++;
     }
     const left = activeFilms(r);
-    broadcast(r.id, { type: 'result', mode: 'elimination', film, left: left.length });
+    broadcast(r.id, { type: 'result', mode: 'elimination', film, left: left.length, way: s.way, last: s.last, more });
     if (left.length === 1) {
       recordWin(r, left[0], 'elimination');
       settleBets(r, left[0].id);
@@ -648,7 +691,7 @@ function finishSpin(r, sid) {
       rt.next = setTimeout(() => {
         rt.next = null;
         if (rooms[r.id] && !r.spin && rt.series) startSpin(r, { mode: 'elimination', auto: true, by: s.by });
-      }, elimPace(s.left).pause * 1000);
+      }, (elimPace(s.left).pause + (LINGER[s.trick?.kind] || 0) + (s.last ? LAST_SHOW : 0)) * 1000);
     }
   }
   pushState(r);

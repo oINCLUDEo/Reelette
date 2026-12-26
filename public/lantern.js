@@ -26,6 +26,7 @@
                  тогда спрячьте его здесь, hide(id), и в темноте не останется ни одного постера
      'dim'     кольцо отступило и притихло: открыта карточка фильма
      'ember'   темнота, лампа еле тлеет: заставки выбывания
+     'dusk'    полумрак, видно всех: тишина перед «Щелчком»
      spark(x, y)  искра с экрана (середина кнопки «Крутить») летит в лампу 300 мс; кольцо ждёт её (wait в wheel.js spin)
      tone('#FFB02E')  цвет лампы, метки и шкалы. readColors() сам берёт его из --lamp
 
@@ -37,6 +38,10 @@
      rect(id)          где постер сейчас: { left, top, width, height } в координатах окна; под меткой он ровный, 2:3, скругление 4,5 % ширины
      rect(id, true)    где он встанет под меткой, когда сцена успокоится
      hit(x, y)         фильм в этой точке окна
+     shot(id)          постер под меткой картинкой, ровно таким, каким он сейчас на экране; corners(id) — четыре его угла в окне (modes/fx.js)
+     pin(on, id)       держать кольцо на фильме id: его место не закрывается, даже когда он выбыл; kept — выбывшие, которые ещё стоят (ждут своей пыли)
+     setPair({id: 1})  «Двойной вылет»: эти двое стоят крупно по обе стороны метки; число — яркость; null — отпустить
+     blink(ms)         вспышка в темноте
      front(id)         какой фильм стоит под меткой, пока колесо не крутится; без него — тот, на который приходится угол сервера
      hold(angle)       вести кольцо вручную (прокрутка главной), hold(null) — отпустить
      lite(on)          лёгкий режим: обычная чёткость, без отражений и цвета на полу. html.fx-lite включает его сразу
@@ -179,8 +184,8 @@ void main() {
   q = vec2(gl_VertexID & 1, gl_VertexID >> 1); vM = M; vL = L; vK = K; vA = U.z / max(length(U.xz), 1e-4);
   vec3 p = C + U * (q.x * 2. - 1.) + V * q.y;
   if (uFlat > .5) { gl_Position = vec4(p.xy * 2. - 1., 0., 1.); return; }
-  float w = K.z > 5.5 ? 1. : uCam.w - p.z;
-  vec2 s = K.z > 5.5 ? p.xy : uCam.xy + uCam.z * vec2(p.x / w, (uEye.x - p.y) / w - uEye.x / uCam.w);
+  bool flatOn = K.z > 5.5 && K.z < 7.5; float w = flatOn ? 1. : uCam.w - p.z;
+  vec2 s = flatOn ? p.xy : uCam.xy + uCam.z * vec2(p.x / w, (uEye.x - p.y) / w - uEye.x / uCam.w);
   gl_Position = vec4((s / uRes.xy * 2. - 1.) * vec2(w, -w), 0., w);
 }`;
   const FS_CARD = COMMON + `
@@ -251,6 +256,10 @@ void main() {
     float a = fwidth(q.y) * 1.3; o = vec4(enc(c), 1.) * smoothstep(0., .45, t.a) * vL.z * smoothstep(0., a, q.y) * smoothstep(0., a, 1. - q.y);
   } else if (k < 5.5) { // клетка полосы: все постеры в ряд, из неё берутся лента и цвет на полу
     o = vec4(texture(uFilms, vec3(q.x, 1. - mix(vM.y, 1., q.y), vM.x)).rgb, 1.) * vL.z;
+  } else if (k > 7.5) { // лицо над последним фильмом человека. vM: слой и цвет ободка; vL: дежурный свет, лампа, видимость
+    vec2 e = q * 2. - 1.; float r = length(e), a = fwidth(r), n = 1. - smoothstep(.80 - a, .80 + a, r), m = (1. - smoothstep(.97 - a * 1.5, .97, r)) * vL.z; if (m <= 0.) discard;
+    vec2 z = e / .80 * .5 + .5; vec3 c = texture(uFilms, vec3(z.x, (1. - z.y) / 1.5, vM.x)).rgb * (vL.x * hall(pixel()) + vL.y); float gap = smoothstep(.80 - a, .80 + a, r) * (1. - smoothstep(.86 - a, .86 + a, r));
+    c = mix(c, vM.yzw * (.35 + .65 * (vL.x * hall(pixel()) + vL.y)), 1. - n) * (1. - gap); o = vec4(enc(c), 1.) * m;
   } else if (k < 6.5) { // сияние
     float g = pow(max(0., 1. - length(q * 2. - 1.)), vM.x); o = vec4(enc(mix(uTone, vec3(1.), vM.y) * g * vL.x), 0.);
   } else { // метка: треугольник со скруглёнными углами
@@ -273,6 +282,7 @@ void main() {
     dim: { day: 1, dim: 0.3, lamp: 0.16, focus: 0, show: 1, spot: 0 },
     ember: { day: 0, dim: 1, lamp: 0.3, focus: 0, show: 1, spot: 0 },
     dark: { day: 0, dim: 1, lamp: 0, focus: 0, show: 0, spot: 0 },
+    dusk: { day: 1, dim: 0.42, lamp: 0.1, focus: 0, show: 1, spot: 0 },
   };
   const CARDS = ['#9C3F2C', '#1F5A78', '#2C6A50', '#5A4696', '#8B3560', '#35509A', '#7A2F3A', '#1F6468'];
   const shade = title => { let n = 0; for (const ch of title) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return n % CARDS.length; };
@@ -367,7 +377,7 @@ void main() {
     }
     // картинка в свободный слой; уменьшенные копии готовим сами, чтобы не пересчитывать их у всего массива на каждый постер
     paint(key, img, title, bare) {
-      const gl = this.gl, busy = new Set(this.items.map(i => this.looks.get(i.id)?.key)), used = new Set([...this.cells.values()]);
+      const gl = this.gl, busy = new Set(this.items.flatMap(i => [this.looks.get(i.id)?.key, i.face && 'face ' + i.face])), used = new Set([...this.cells.values()]);
       let at = 0; while (used.has(at)) at++;
       if (at >= this.layers) { // свободных нет: занимаем слой фильма, которого на колесе уже нет
         const spare = [...this.cells.keys()].find(k => !busy.has(k));
@@ -376,7 +386,8 @@ void main() {
       const c = this.pen, w0 = this.cw, h0 = w0 * 1.5;
       if (c.canvas.width !== w0) { c.canvas.width = w0; c.canvas.height = h0; }
       c.imageSmoothingQuality = 'high';
-      if (img) { const k = Math.max(w0 / img.naturalWidth, h0 / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k; c.drawImage(img, (w0 - w) / 2, (h0 - h) / 2, w, h); } else this.titled(c, title, w0, h0, bare);
+      if (key.startsWith('face ')) c.drawImage(img, 0, 0, w0, w0);
+      else if (img) { const k = Math.max(w0 / img.naturalWidth, h0 / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k; c.drawImage(img, (w0 - w) / 2, (h0 - h) / 2, w, h); } else this.titled(c, title, w0, h0, bare);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.films);
       for (let l = 0, w = w0, h = h0; l < LEVELS; l++, w >>= 1, h >>= 1) {
         if (l) c.drawImage(c.canvas, 0, 0, w * 2, h * 2, 0, 0, w, h);
@@ -506,6 +517,18 @@ void main() {
     // победителя показывает страница (спрятан здесь) — в темноте не остаётся ни одного постера. Иначе (главная) передний и есть победитель, он горит
     hide(id) { this.hidden = id == null ? null : new Set([id].flat()); if (this.hidden && this.mode === 'winner') this.solo = false; this.stripOld = true; this.wake(); }
     land() { super.land(); this.pulse.v = 9; this.wake(); }
+    pin(on, id = this.curId) { this.pinned = on; this.pinId = id; if (!on && !this.anim) this.stopAt = -1e4; this.wake(); }
+    setPair(p) { this.pair = p; this.wake(); }
+    blink(ms) { this.l.show.snap(1); this.l.lamp.snap(1); this.wake(); clearTimeout(this.blinkT); this.blinkT = setTimeout(() => { if (this.mode !== 'dark') return; this.l.show.snap(0); this.l.lamp.snap(0); this.wake(); }, ms); }
+    lampAt() { const v = this.v || this.view(), o = this.cv.getBoundingClientRect(), p = this.point(0, LH * 0.6, 0); return { x: p.x + o.left, y: p.y + o.top }; }
+    corners(id) { const k = this.looks.get(id), o = this.cv.getBoundingClientRect(); return k?.it && this.v ? [[-1, 1], [1, 1], [-1, 0], [1, 0]].flatMap(([a, b]) => { const p = this.point(k.x + k.ux * a, k.y + k.vy * b, k.zz + k.uz * a); return [p.x + o.left, p.y + o.top]; }) : null; }
+    // холст отдаёт картинку только в том же кадре, в котором нарисован: рисуем и сразу забираем
+    shot(id) {
+      const r = this.rect(id); if (!r || this.gl.isContextLost()) return null; this.draw();
+      const o = this.cv.getBoundingClientRect(), k = this.dpr, c = document.createElement('canvas'); c.width = Math.max(1, Math.round(r.width * k)); c.height = Math.max(1, Math.round(r.height * k));
+      c.getContext('2d').drawImage(this.cv, (r.left - o.left) * k, (r.top - o.top) * k, r.width * k, r.height * k, 0, 0, c.width, c.height); return { rect: r, src: c };
+    }
+    faceAt(id) { const k = this.looks.get(id), f = k?.disc; if (!f || !this.v) return null; const o = this.cv.getBoundingClientRect(), a = this.point(f.x - f.r, f.y, f.z), b = this.point(f.x + f.r, f.y, f.z); return { x: (a.x + b.x) / 2 + o.left, y: a.y + o.top, r: (b.x - a.x) / 2 * 0.8 }; } // где сейчас кружок с лицом
     settle() { for (const s of [...this.springs, this.off]) s.snap(); for (const i of this.items) { i.w = i.target; const k = this.look(i); k.sink.snap(0); k.glow.snap(); k.here.snap(); } this.wake(); }
 
     setItems(list, opt) {
@@ -534,7 +557,7 @@ void main() {
       this.pick = null; this.rot = a; this.wake();
     }
     spin(spin, from, elapsed, done) {
-      this.pick = null; this.held = false; this.home = Wheel.endAngle(spin);
+      this.pick = null; this.held = this.pinned = false; this.pair = null; this.home = Wheel.endAngle(spin);
       super.spin(spin, from, elapsed, done);
       const w = this.anim && this.items.find(i => i.id === spin.filmId); if (w?.poster) this.fetchBig(w.poster); // победителя грузим заранее: остановится уже чётким
       this.wake();
@@ -615,8 +638,8 @@ void main() {
       if (turned) { this.lag = this.before = 0; this.paced = -3; if (this.thin < 1 && !this.soft) this.resize(); }
       if (run) {
         // фильмов больше, чем видно, — лишние полные круги пропускаем: по подносу их пройдёт столько же, сколько в обычной комнате
-        const z = this.ringAt(run.to), Z = this.zoom; let way = z - this.ringAt(run.from);
-        if (Z > 1) { const whole = Math.floor(way + 1e-9), part = way - whole; let n = clamp(Math.round((way - part * Z) / Z), 0, whole); if ((part + n) * Z < 1.2) n = Math.min(whole, n + 1); way = part + n; }
+        const z = this.ringAt(run.to), Z = this.zoom; let way = z - this.ringAt(run.from); const sg = way < 0 ? -1 : 1; way *= sg;
+        if (Z > 1) { const whole = Math.floor(way + 1e-9), part = way - whole; let n = clamp(Math.round((way - part * Z) / Z), 0, whole); if ((part + n) * Z < 1.2) n = Math.min(whole, n + 1); way = part + n; } way *= sg;
         const aim = z - way * (run.to - this.rot) / (run.to - run.from); this.togo = Math.abs(z - aim) * this.count; this.tie = null;
         if (first) { off.snap(0); this.turned = aim; } else if (turned) { off.x = near(this.turned - aim); off.r = clamp(run.dur / 6000, 0.3, 1); off.b = 0; this.aimV = 0; if (this.mode === 'rest' || this.mode === 'dim') this.light('spin'); }
         const v = turned ? 0 : (aim - this.aim) / real, dv = v - this.aimV; // рывок скорости (прокрут трогается сразу на полном ходу) превращаем в разгон
@@ -626,10 +649,11 @@ void main() {
       }
       if (ended) this.stopAt = performance.now();
       if (this.held) { this.tie = null; const aim = this.ringAt(this.rot); if (first) this.turned = aim; return go(aim, off.step(dt)); }
-      if (!first && (ended || this.paused)) return go(this.aim, off.step(dt)) || true; // миг стоит там, где остановилось
-      const id = this.restId(), c = id == null ? null : this.centre(id);
+      const fixed = this.pinned && !this.pair; // место держим, но сам фильм доезжает до середины метки
+      if (!first && (ended || this.paused && !fixed)) return go(this.aim, off.step(dt)) || true; // миг стоит там, где остановилось
+      const id = fixed && this.items.some(i => i.id === this.pinId) ? this.pinId : this.restId(), c = id == null ? null : this.centre(id);
       if (c == null) return go(first ? 0 : this.aim, off.step(dt));
-      if (first) { off.snap(0); this.turned = -c; } else if (id !== this.tie) { off.x = near(this.turned + c); if (this.pick == null) { off.r = GLIDE; off.b = 0; } }
+      if (first) { off.snap(0); this.turned = -c; } else if (id !== this.tie) { off.x = near(this.turned + c); if (this.pick == null) { off.r = fixed ? 0.5 : GLIDE; off.b = 0; } }
       this.tie = id; return go(-c, off.step(dt));
     }
 
@@ -637,7 +661,7 @@ void main() {
     wake() { if (this.gl && !this.raf) this.raf = requestAnimationFrame(t => this.frame(t)); }
     look(it) {
       let k = this.looks.get(it.id);
-      if (!k) this.looks.set(it.id, k = { here: new Spring(this.fresh ? 1 : 0, GLIDE, 1e-3), sink: new Spring(this.fresh ? 0 : 1, 0.7, 1e-3), glow: new Spring(1, 0.4, 1e-3), lift: new Spring(0, 0.3, 1e-3), swap: new Spring(1, 0.6, 1e-3), lit: 0, key: null, born: performance.now() });
+      if (!k) this.looks.set(it.id, k = { here: new Spring(this.fresh ? 1 : 0, GLIDE, 1e-3), sink: new Spring(this.fresh ? 0 : 1, 0.7, 1e-3), glow: new Spring(1, 0.4, 1e-3), lift: new Spring(0, 0.3, 1e-3), duo: new Spring(0, 0.45, 1e-3), swap: new Spring(1, 0.6, 1e-3), lit: 0, key: null, born: performance.now() });
       return k;
     }
     frame(now) {
@@ -651,12 +675,13 @@ void main() {
       }
       // места — раньше хода и тем же шагом времени: иначе на задержавшемся кадре кольцо уезжало вперёд своих постеров и дёргалось обратно.
       // Выбитый держит место, пока кольцо стоит у метки (paused), потом соседи сходятся
-      this.paused = !this.anim && !this.was && this.pick == null && (this.stopAt || -450) + 450 > performance.now();
+      this.paused = this.pinned || !this.anim && !this.was && this.pick == null && (this.stopAt || -450) + 450 > performance.now();
       for (const it of this.items) { const h = this.look(it).here; h.to(it.dying && !this.paused ? 0 : 1); if (h.step(dt)) live = this.stripOld = true; }
       this.turn(now, dt); this.spread();
       const go = this.anim ? this.anim.start + this.anim.wait : 0, run = this.anim && now >= go ? this.anim : null; // go — когда кольцо тронется
       this.still = Boolean(this.anim && !run && now >= this.anim.start);
       live = this.follow(run, real, dt) || live;
+      this.drawnAt = now;
       if (run) this.pace(real * 1000);
       const was = this.curId; this.notice(); if (was !== this.curId && was != null) this.kick.v += clamp(this.vel * 60, -7, 7);
       if (this.box) this.pose(run, now);
@@ -669,13 +694,13 @@ void main() {
       for (const s of this.springs) live = s.step(dt) || live;
       if (Math.abs(this.high.x / this.stripH - 1) > 0.04) this.stripOld = true;
       for (const it of this.items) {
-        const k = this.look(it), mark = this.marked ? (this.marked.has(it.id) ? 1.1 : 0.14) : 1;
-        k.glow.to(mark); k.lift.to(this.over === it.id && it.id !== this.curId ? 1 : 0); k.sink.to(it.dying || !k.key ? 1 : 0);
+        const k = this.look(it), mark = this.pair ? this.pair[it.id] ?? 0.1 : this.marked ? (this.marked.has(it.id) ? 1.1 : 0.14) : 1;
+        k.glow.to(mark, this.pair ? 0.16 : 0.4); k.duo.to(this.pair && it.id in this.pair ? 1 : 0); k.lift.to(this.over === it.id && it.id !== this.curId ? 1 : 0); k.sink.to(it.dying && !this.kept?.has(it.id) || !k.key ? 1 : 0);
         const lit = it.id === this.curId ? 1 : 0, d = lit - k.lit; if (Math.abs(d) > 0.004) { k.lit += d * (1 - Math.exp(-dt * 16)); live = true; } else k.lit = lit;
-        if (k.sink.step(dt)) live = this.stripOld = true; for (const s of [k.glow, k.lift, k.swap]) live = s.step(dt) || live;
+        if (k.sink.step(dt)) live = this.stripOld = true; for (const s of [k.glow, k.lift, k.swap, k.duo]) live = s.step(dt) || live;
       }
       const gone = i => i.target <= 0 && i.w <= T * 2e-4 && this.look(i).here.x < 0.004 && (this.look(i).sink.x >= 0.98 || this.hidden?.has(i.id));
-      if (this.items.some(gone)) { this.items = this.items.filter(i => !gone(i)); this.stripOld = true; }
+      if (this.items.some(gone)) { for (const i of this.items) if (gone(i)) this.hidden?.delete(i.id); this.items = this.items.filter(i => !gone(i)); this.stripOld = true; }
       if (this.fly && (live = true, (this.fly.t += dt / 0.3) >= 1)) { this.fly = null; this.pulse.v = 14; }
       if (this.crisp && (live || run)) { this.crisp = false; this.resize(); }
       if (this.box && !this.gl.isContextLost()) this.draw(); // холст ещё не на экране — прокрут всё равно идёт и закончится вовремя
@@ -743,19 +768,20 @@ void main() {
     stand(v) {
       const Z = this.zoom, slot = TAU * Z / Math.max(1, this.count), amp = this.amp.x, h0 = this.high.x, hf = this.c.front.x * (v.D - RF) / v.f, gap = 18 * this.unit, list = this.order = [];
       const open = (this.c.front.x / 3 + gap) * (v.D - 1) / v.f; // половина места под крупный постер, рад
+      const duoH = Math.min(mix(h0, hf, 0.8), this.W * 0.44 * 1.5 * (v.D - RF) / v.f), duoUp = clamp((duoH - h0) / (hf - h0 || 1), 0, 0.8), duoAt = duoH / 3 + gap * (v.D - 1) / v.f; // двое у метки: на узком экране мельче, чтобы влезли оба
       const turn = 0.4 * smooth(0.27, 0.44, slot) + 1e-3; // сбоку постер стоял бы к нам ребром: в редком кольце он доворачивается лицом, в плотном загородил бы соседей
       const more = clamp((Z - 1) * 30, 0, 1); // фильмов больше, чем мест: сзади крайние уходят в стол и выходят из него
       let b = 0; const push = [];
       for (const it of this.items) {
         const k = this.look(it), u = (k.at = near(b + it.d / 2 + this.turned) * TAU * Z, Math.abs(k.at) / slot); b += it.d;
         k.it = it; k.th = k.at; k.room = k.span = it.d * TAU * Z; k.out = Math.abs(k.at) > Math.PI; list.push(k);
-        k.up = u < 1 ? Math.cos(Math.PI / 2 * u) ** 2 * amp * Math.min(1, k.here.x) : 0; if (k.up > 0.001) push.push(k);
+        k.up = u < 1 ? Math.cos(Math.PI / 2 * u) ** 2 * amp * Math.min(1, k.here.x) : 0; if (k.duo.x > 0.002) k.up = mix(k.up, duoUp, k.duo.x); if (k.up > 0.001) push.push(k);
       }
       for (const k of list) {
         // соседи расступаются перед крупным постером, к дальней стороне кольца сдвиг сходит на нет
         const far = Math.min(1, Math.abs(k.at) / Math.PI);
         let s = 0; for (const p of push) if (p !== k) s += p.up * Math.max(0, open + h0 / 3 - (p.room + k.room) / 2) * clamp((k.at - p.at) / slot * 2, -1, 1);
-        const th = clamp(k.at, -Math.PI, Math.PI) + s * (1 - far), up = k.up, sn = Math.sin(th), cs = Math.cos(th), r = mix(1, RF, up);
+        const th = mix(clamp(k.at, -Math.PI, Math.PI) + s * (1 - far), Math.sign(k.at) * duoAt, k.duo.x), up = k.up, sn = Math.sin(th), cs = Math.cos(th), r = mix(1, RF, up);
         const sink = k.low = Math.max(clamp(k.sink.x, 0, 1), more * smooth(Math.PI - 1.5 * slot, Math.PI - 0.35 * slot, Math.abs(k.at))), h = mix(h0, hf, up), w = h / 1.5;
         // face — угол к зрителю: ближние стоят лицом наружу, дальние (больше прямого) — внутрь кольца, картинку не зеркалим
         const face = th + Math.atan2(sn * r, v.D - cs * r), tf = (th - Math.PI * Math.sign(face) * smooth(-turn, turn, Math.abs(face) - Math.PI / 2)) * (1 - up);
@@ -826,8 +852,8 @@ void main() {
       for (const k of list) { // свет каждого постера
         // кольцо уходит в темноту и выходит из неё светом, а не прозрачностью: сквозь постеры не видно лампу
         const f = k.a, front = Math.cos(f) * 0.5 + 0.5, up = k.up, out = up > 0.5 && this.solo ? mix(show, 1, up) : show;
-        k.day = out ** 1.5 * mix(mix(0.6, 0.93, front ** 0.7), 1, up) * mix(k.glow.x, 1, up * (this.marked ? 0 : 1));
-        k.warm = out ** 1.5 * mix(warm, Math.max(warm, l.spot.x), up) * mix(0.6 + 0.32 * front, 1.08, up) * mix(1, up > 0.5 ? 1 : 0.025 + up, foc) * k.glow.x;
+        k.day = out ** 1.5 * mix(mix(0.6, 0.93, front ** 0.7), 1, up) * mix(k.glow.x, 1, up * (this.marked || this.pair ? 0 : 1));
+        k.warm = out ** 1.5 * mix(warm, Math.max(warm, l.spot.x), up) * mix(0.6 + 0.32 * front, 1.08, up) * mix(1, up > 0.5 || this.pair ? 1 : 0.025 + up, foc) * k.glow.x;
         k.vis = k.key && !k.out && !this.hidden?.has(k.it.id) ? Math.min(1, out * 5) : 0;
       }
       if (!this.small && fast < 1) for (const k of list) if (k.vis) { // отражения
@@ -863,10 +889,12 @@ void main() {
       let lit = false; band(0, 16);
       for (const k of list) {
         if (!lit && k.far < v.D) { halo(); band(16, 32); lit = true; }
-        const z = k.low; if (!k.vis || z > 0.995 || fast >= 1) continue;
+        const z = k.low; if (k.it.face && !k.vis && !k.out && fast < 1 && this.hidden?.has(k.it.id)) this.disc(k, Math.min(1, show * 5)); // постер уже сгорел, а лицо ещё здесь
+        if (!k.vis || z > 0.995 || fast >= 1) continue;
         const seen = k.vis * (1 - smooth(0.5, 1, fast)), old = k.swap.x < 1 ? this.cells.get(k.old) : null;
         if (old != null) this.put(0, k.x, k.y, k.zz, k.ux, 0, k.uz, 0, k.vy, 0, k.w, k.h, old, z, 0, 0, k.day, k.warm, seen, 0);
         this.put(0, k.x, k.y, k.zz, k.ux, 0, k.uz, 0, k.vy, 0, k.w, k.h, this.cells.get(k.key), z, k.it.id === this.curId && k.key === this.bigOf ? this.sharp.x * smooth(0.6, 1, k.up) : 0, this.finish(k.it), k.day * (1 + this.pulse.x * 0.1), k.warm, old != null ? seen * clamp(k.swap.x, 0, 1) : seen, 1 - 0.7 * k.up);
+        if (k.it.face) this.disc(k, seen);
         if (this.cap.x > 0.01 && z < 0.05) { const ch = k.w * 0.15; this.put(-1, k.x, k.y + k.vy - ch * 0.2, k.zz, k.ux * 1.01, 0, k.uz * 1.01, 0, ch, 0, k.w, ch, shade(String(k.it.id)) + (k.it.d * 97) % 1, this.cap.x, 0, 0, k.day, k.warm, seen); }
       }
       if (!lit) { halo(); band(16, 32); }
@@ -877,6 +905,15 @@ void main() {
         }
       }
       this.flush(0, this.ring);
+    }
+
+    // лицо человека над его последним фильмом: кружок, повёрнутый к зрителю
+    disc(k, seen) {
+      const key = 'face ' + k.it.face, img = this.faces.get(k.it.face); k.disc = null; if (!img || k.it.id === this.noFace) return;
+      if (!this.cells.has(key) && !this.paint(key, img, '')) return;
+      const r = k.h / 1.5 * mix(0.30, 0.13, k.up), e1 = smooth(0.25, 0.9, k.up), y = k.y + k.vy + r * mix(1.35, -1.3, e1), x = k.x + (k.w / 2 - r * 1.3) * e1, c = /^#[0-9a-f]{6}$/i.test(k.it.color || '') ? [1, 3, 5].map(i => (parseInt(k.it.color.slice(i, i + 2), 16) / 255) ** 2.2) : this.lampC;
+      k.disc = { x, y, z: k.zz, r }; const e = Math.max(k.warm, 0.5 * seen);
+      this.put(8, x, y - r, k.zz, r, 0, 0, 0, r * 2, 0, 1, 1, this.cells.get(key), c[0], c[1], c[2], k.day, e, seen);
     }
 
     // ---- экран ----
