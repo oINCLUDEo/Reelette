@@ -284,7 +284,7 @@ void main() {
   }
   function open() {
     if (cv || dead) return Boolean(gl);
-    cv = Object.assign(document.createElement('canvas'), { className: 'fx', ariaHidden: 'true' }); cv.hidden = true;
+    cv = Object.assign(document.createElement('canvas'), { className: 'fx-layer', ariaHidden: 'true' }); cv.hidden = true;
     gl = cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: 'high-performance' });
     if (!gl) { dead = true; return false; }
     low = typeof Lantern !== 'undefined' && Lantern.kind() === 'cpu'; // рисует процессор: мельче картинка и меньше частиц
