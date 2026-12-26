@@ -107,7 +107,9 @@ vec3 film(float u, float v, float lod) { vec4 t = textureLod(uRing, vec2(u, v), 
 // свет лампы проходит сквозь постеры, как сквозь слайды, и ложится на пол их цветами
 vec3 thrown(vec3 q) {
   float r = max(length(q.xz), 1.), a = atan(q.x, q.z);
-  vec3 c = film(a / TAU * uPart - uSeen, .06 + .9 * (1. - 1. / r), uSoft + 3. * smoothstep(1., 2., r) + uSmear);
+  float z = a / TAU * uPart, h = .06 + .9 * (1. - 1. / r), l = uSoft + 3. * smoothstep(1., 2., r) + uSmear;
+  // фильмов больше, чем мест: сзади встречаются разные, и цвет сторон к стыку сводится, иначе на полу виден шов
+  vec3 c = mix(film(z - uSeen, h, l), film(-z - uSeen, h, l), .5 * step(uPart, .999) * smoothstep(2.3, 3.1416, abs(a)));
   float y = dot(c, vec3(.3, .5, .2)); c = max(mix(vec3(y), c, 1.5), 0.); c = mix(c, uTone * y * 1.6, uSmear * .2);
   return c * (1. - uLight.w) / (1. + uSmear * .3) * smoothstep(3., 1.05, r) / (1. + 16. * (r - 1.) * (r - 1.) + 3. * (r - 1.));
 }
@@ -249,11 +251,16 @@ void main() {
     o = vec4(enc(c) * m, m);
   } else if (k < 4.5) { // лента на быстром ходу: смаз ровно на путь за кадр
     vec4 t = vec4(0.); float j = noise(gl_FragCoord.xy);
-    for (int i = 0; i < 16; i++) t += textureLod(uRing, vec2(vM.x + q.x * vM.y + ((float(i) + .25 + .5 * j) / 16. - .5) * uBlur, q.y), max(.5, log2(uBlur * 256.)));
+    // сзади каждый постер уходит в стол целиком, поэтому считаем от его середины. S: сколько фильмов в круге и с какой стороны кусок
+    float dip = mix(vM.z, vM.w, q.x), a = fwidth(q.y) * 1.3;
+    for (int i = 0; i < 16; i++) {
+      float u = vM.x + q.x * vM.y + ((float(i) + .25 + .5 * j) / 16. - .5) * uBlur, s = smoothstep(0., 1., dip + S.y * (.5 - fract(u * S.x)) / 1.15);
+      t += textureLod(uRing, vec2(u, q.y + s), max(.5, log2(uBlur * 256.))) * (s > 0. ? smoothstep(0., a, 1. - q.y - s) : 1.);
+    }
     t /= 16.; vec3 warm = mix(vec3(1.), uTone / max(uTone.r, max(uTone.g, uTone.b)), .22 + min(uBlur * 6., .2));
     vec3 c = t.rgb / max(t.a, .01); c = max(mix(vec3(dot(c, vec3(.3, .5, .2))), c, 1.45 + min(uBlur * 14., .5)), 0.) * (vL.x * hall(pixel()) + vL.y * warm * (1.12 - .24 * q.y));
     // t.a — какую часть кадра здесь был постер. Уже с половины лента плотная: иначе сквозь неё видны овал лампы и край стола
-    float a = fwidth(q.y) * 1.3; o = vec4(enc(c), 1.) * smoothstep(0., .45, t.a) * vL.z * smoothstep(0., a, q.y) * smoothstep(0., a, 1. - q.y);
+    o = vec4(enc(c), 1.) * smoothstep(0., .45, t.a) * vL.z * smoothstep(0., a, q.y) * smoothstep(0., a, 1. - q.y);
   } else if (k < 5.5) { // клетка полосы: все постеры в ряд, из неё берутся лента и цвет на полу
     o = vec4(texture(uFilms, vec3(q.x, 1. - mix(vM.y, 1., q.y), vM.x)).rgb, 1.) * vL.z;
   } else if (k > 7.5) { // лицо над последним фильмом человека. vM: слой и цвет ободка; vL: дежурный свет, лампа, видимость
@@ -771,6 +778,7 @@ void main() {
       const duoH = Math.min(mix(h0, hf, 0.8), this.W * 0.44 * 1.5 * (v.D - RF) / v.f), duoUp = clamp((duoH - h0) / (hf - h0 || 1), 0, 0.8), duoAt = duoH / 3 + gap * (v.D - 1) / v.f; // двое у метки: на узком экране мельче, чтобы влезли оба
       const turn = 0.4 * smooth(0.27, 0.44, slot) + 1e-3; // сбоку постер стоял бы к нам ребром: в редком кольце он доворачивается лицом, в плотном загородил бы соседей
       const more = clamp((Z - 1) * 30, 0, 1); // фильмов больше, чем мест: сзади крайние уходят в стол и выходят из него
+      this.dip = a => more * (Math.abs(a) - Math.PI + 1.5 * slot) / (1.15 * slot); // насколько ушли: 0 — ещё стоят, 1 — уже под столом
       let b = 0; const push = [];
       for (const it of this.items) {
         const k = this.look(it), u = (k.at = near(b + it.d / 2 + this.turned) * TAU * Z, Math.abs(k.at) / slot); b += it.d;
@@ -782,7 +790,7 @@ void main() {
         const far = Math.min(1, Math.abs(k.at) / Math.PI);
         let s = 0; for (const p of push) if (p !== k) s += p.up * Math.max(0, open + h0 / 3 - (p.room + k.room) / 2) * clamp((k.at - p.at) / slot * 2, -1, 1);
         const th = mix(clamp(k.at, -Math.PI, Math.PI) + s * (1 - far), Math.sign(k.at) * duoAt, k.duo.x), up = k.up, sn = Math.sin(th), cs = Math.cos(th), r = mix(1, RF, up);
-        const sink = k.low = Math.max(clamp(k.sink.x, 0, 1), more * smooth(Math.PI - 1.5 * slot, Math.PI - 0.35 * slot, Math.abs(k.at))), h = mix(h0, hf, up), w = h / 1.5;
+        const sink = k.low = Math.max(clamp(k.sink.x, 0, 1), smooth(0, 1, this.dip(k.at))), h = mix(h0, hf, up), w = h / 1.5;
         // face — угол к зрителю: ближние стоят лицом наружу, дальние (больше прямого) — внутрь кольца, картинку не зеркалим
         const face = th + Math.atan2(sn * r, v.D - cs * r), tf = (th - Math.PI * Math.sign(face) * smooth(-turn, turn, Math.abs(face) - Math.PI / 2)) * (1 - up);
         k.a = th; k.w = w; k.h = h; k.x = sn * r; k.y = k.lift.x * 0.018; k.zz = cs * r;
@@ -882,7 +890,7 @@ void main() {
       const band = (from, to) => {
         const d = Math.PI / 32; if (fast > 0) for (let j = from; j < to; j++) for (let side = -1; side < 2; side += 2) {
           const a0 = side < 0 ? j * d - Math.PI : Math.PI - (j + 1) * d, a1 = a0 + d, x0 = Math.sin(a0), z0 = Math.cos(a0), x1 = Math.sin(a1), z1 = Math.cos(a1), front = (z0 + z1) / 4 + 0.5;
-          this.put(4, (x0 + x1) / 2, 0, (z0 + z1) / 2, (x1 - x0) / 2, 0, (z1 - z0) / 2, 0, this.high.x, 0, 1, 1, a0 / TAU / this.zoom - near(this.turned), 1 / 64 / this.zoom, 0, 0, mix(0.6, 0.93, front), warm * (0.6 + 0.32 * front), smooth(0, 0.5, fast) * show);
+          this.put(4, (x0 + x1) / 2, 0, (z0 + z1) / 2, (x1 - x0) / 2, 0, (z1 - z0) / 2, 0, this.high.x, 0, this.count, side, a0 / TAU / this.zoom - near(this.turned), 1 / 64 / this.zoom, this.dip(a0), this.dip(a1), mix(0.6, 0.93, front), warm * (0.6 + 0.32 * front), smooth(0, 0.5, fast) * show);
         }
       };
       const at = this.point(0, LH * 0.6, 0), k0 = v.f / v.D, halo = () => { this.glow(at.x, at.y, k0 * 0.95, k0 * 0.62, 0.15 * lamp * lamp * (1 - 0.5 * foc) * show, 3); this.glow(at.x, at.y, k0 * LR * 2.1, k0 * LR * 1.3, 0.30 * lamp ** 3 * show, 2.2, 0.4); };
