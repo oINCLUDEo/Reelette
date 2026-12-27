@@ -86,9 +86,10 @@ function askLink(src) {
   const film = `«${esc(f.title)}»${f.year ? ` (${esc(f.year)})` : ''}`;
   $('#watchFrame').innerHTML = `<div class="watch-card watch-ask${rt ? ' watch-rt' : ''} fx">
     <div class="watch-top"><button type="button" class="bt bt-ico" data-src="" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><h3>${name}</h3></div>
-    ${rt ? `<div class="watch-found" aria-live="polite"><p class="m">Ищем ${film}</p></div><p>Или найдите сами и вставьте ссылку</p>` : `<p>1. Найдите ${film}</p>`}
+    ${rt ? `<div class="watch-found" aria-live="polite"><p class="m">Ищем ${film}</p></div><p class="watch-or">Или найдите сами и вставьте ссылку</p>` : ''}
+    <p class="watch-step"${rt ? ' hidden' : ''}>1. Найдите ${film}</p>
     <a class="bt" href="${esc(find)}" target="_blank" rel="noopener">Найти на ${name}</a>
-    ${rt ? '' : '<p>2. Вставьте ссылку на видео</p>'}
+    <p class="watch-step"${rt ? ' hidden' : ''}>2. Вставьте ссылку на видео</p>
     <form class="with-go"><input class="fld" placeholder="Ссылка на видео" aria-label="Ссылка на видео ${name}" autocomplete="off" enterkeyhint="go"><button class="bt bt-main bt-ico" aria-label="Смотреть"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></form>
   </div>`;
   if (rt) rutubeList($('#watchFrame .watch-found'));
@@ -97,9 +98,14 @@ async function rutubeList(box) {
   let list = null;
   try { ({ list } = await api(`/rooms/${roomId}/rutube/${watchFilm.id}`)); } catch {}
   if (!box.isConnected) return; // пока искали, ушли назад или закрыли окно
-  box.innerHTML = list?.length
-    ? list.map(v => `<button type="button" class="watch-vid" data-rt="${esc(v.id)}"><img src="${esc(v.thumb)}" alt="" loading="lazy"><span><b>${esc(v.title)}</b><span>${[v.duration && clock(v.duration), esc(v.author)].filter(Boolean).join(', ')}</span></span></button>`).join('')
-    : `<p class="m">${list ? 'На RUTUBE фильма не нашлось' : 'RUTUBE не ответил'}</p>`;
+  // пустой список не значит, что фильма нет: лицензионные фильмы RUTUBE не отдаёт серверу из-за рубежа. Тогда шаги как у VK
+  if (!list?.length) {
+    const card = box.parentElement;
+    card.querySelectorAll('.watch-found, .watch-or').forEach(el => el.remove());
+    card.querySelectorAll('.watch-step').forEach(p => { p.hidden = false; });
+    return;
+  }
+  box.innerHTML = list.map(v => `<button type="button" class="watch-vid" data-rt="${esc(v.id)}"><img src="${esc(v.thumb)}" alt="" loading="lazy"><span><b>${esc(v.title)}</b><span>${[v.duration && clock(v.duration), esc(v.author)].filter(Boolean).join(', ')}</span></span></button>`).join('');
 }
 function playLink(L, by) {
   $('#watchFrame').innerHTML = `<iframe src="${esc(L.embed)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture; screen-wake-lock; clipboard-write" allowfullscreen></iframe>`;
