@@ -1693,23 +1693,45 @@ async function getJson(url, headers) {
 }
 
 // ---------- RUTUBE: ролики по названию фильма для окна «Смотреть» ----------
-// Первыми — по длительности как фильм (у сериала это серия, ±20%), потом просто длинные: фильм, а не трейлер или обзор;
-// внутри — как отсортировал RUTUBE. Платные, закрытые и эфиры не встроить
-const rutubeCache = new Map(); // запрос → список, на час
+// Поиск RUTUBE нечёткий: на «Ла-Ла Ленд» приходят «Лада Голд» и «Алдан», а самого фильма там может не быть вовсе.
+// Оставляем только то, что может быть фильмом: название начинается с фильма или оригинала (можно после «фильм», «х/ф»),
+// и дальше идёт знак, год или «фильм», «сезон», а не другое слово («Брат» — не «Брат или брак» и не «Братья Ньютон»);
+// либо содержит его так же, целыми словами (от 4 букв) и вместе с годом. Другой год в названии — ремейк или не то. По длине — от 3/4 фильма, у сериала
+// от 15 минут (серия), без длительности от 40. Игры, музыку и аудиокниги с тем же названием отбрасываем, перезаливки
+// с тем же названием и длиной показываем раз. Первыми — похожие по длине, потом из раздела фильмов и сериалов.
+// Платные, закрытые и эфиры не встроить
+const rutubeCache = new Map(); // запрос → ответ RUTUBE, на час
+// превью из API — полный кадр до 0,5 МБ с pic.rtbcdn.ru, который открывается не у всех; тот же файл с pic.rutubelist.ru
+// с размером в адресе приходит уменьшенным, около 5 КБ (подобрано опытом, в API этого нет)
+const rutubeThumb = u => { try { const x = new URL(u); return /^pic\.(rtbcdn|rutubelist)\.ru$/.test(x.hostname) ? `https://pic.rutubelist.ru${x.pathname}?width=300&height=169` : ''; } catch { return ''; } };
 async function rutubeFind(f) {
   const q = f.title + (f.year ? ' ' + f.year : '');
-  const hit = rutubeCache.get(q);
-  if (hit && Date.now() - hit.at < 3600_000) return hit.list;
-  const j = await getJson(`https://rutube.ru/api/search/video/?query=${encodeURIComponent(q)}`);
-  const len = num(f.runtime, 0) * 60, near = d => len > 0 && Math.abs(d / len - 1) < 0.2;
-  const list = (j.results || [])
-    .filter(v => /^[0-9a-f]{32}$/.test(v.id) && !(v.is_hidden || v.is_deleted || v.is_locked || v.is_paid || v.is_livestream || v.is_audio))
-    .map(v => ({ id: v.id, title: str(v.title, 160), duration: Math.max(0, num(v.duration, 0)), author: str(v.author?.name, 60), thumb: /^https:\/\//.test(v.thumbnail_url || '') ? str(v.thumbnail_url, 300) : '' }))
-    .sort((a, b) => near(b.duration) - near(a.duration) || (b.duration >= 2400) - (a.duration >= 2400))
-    .slice(0, 6);
-  if (rutubeCache.size > 400) rutubeCache.clear();
-  rutubeCache.set(q, { at: Date.now(), list });
-  return list;
+  let hit = rutubeCache.get(q);
+  if (!hit || Date.now() - hit.at > 3600_000) {
+    hit = { at: Date.now(), results: (await getJson(`https://rutube.ru/api/search/video/?query=${encodeURIComponent(q)}`)).results || [] };
+    if (rutubeCache.size > 400) rutubeCache.clear();
+    rutubeCache.set(q, hit);
+  }
+  const low = t => String(t || '').toLowerCase().replace(/[ёэ]/g, 'е'); // «Шрэк» и «Шрек» — одно
+  const words = [f.title, f.original].map(t => low(t).match(/[\p{L}\p{N}]+/gu) || []).filter(w => w.join('').length > 1);
+  const sep = '[^\\p{L}\\p{N}]+'; // между словами любые знаки: «Ла-Ла Ленд» = «ЛА-ЛА ЛЕНД», «1+1» = «1 1»
+  const tail = '(?=$|\\s*[^\\p{L}\\s]|\\s+(?:фильм|мультфильм|сериал|сезон|сери|s\\d|hd|4k|смотреть|онлайн|полн))'; // после названия — не другое слово
+  const head = words.map(w => new RegExp(`^(?:(?:х(?:${sep})?ф|фильм|кинофильм|мультфильм|сериал)${sep})?[^\\p{L}\\p{N}]*${w.join(sep)}${tail}`, 'u'));
+  const inside = words.filter(w => w.join('').length > 3).map(w => new RegExp(`(?<![\\p{L}\\p{N}])${w.join(sep)}${tail}`, 'u'));
+  const year = Number(f.year) || 0, len = num(f.runtime, 0) * 60;
+  const min = isSeries(f) ? 900 : len ? len * 0.75 : 2400, near = d => len > 0 && Math.abs(d / len - 1) < 0.2;
+  const fits = v => {
+    const t = low(v.title), years = (t.match(/\b(19|20)\d{2}\b/g) || []).map(Number);
+    if (year && years.length && !years.some(y => Math.abs(y - year) <= 1)) return false;
+    return head.some(r => r.test(t)) || (years.length > 0 && inside.some(r => r.test(t)));
+  };
+  const cat = (v, re) => re.test(String(v.category?.name || '')), film = v => cat(v, /фильм|сериал|аниме/i), seen = new Set();
+  return hit.results
+    .filter(v => /^[0-9a-f]{32}$/.test(v.id) && !(v.is_hidden || v.is_deleted || v.is_locked || v.is_paid || v.is_livestream || v.is_audio) && !cat(v, /игр|музык|аудиокниг/i) && num(v.duration, 0) >= min && fits(v))
+    .filter(v => { const k = norm(String(v.title)) + Math.round(num(v.duration, 0) / 60); return !seen.has(k) && seen.add(k); })
+    .sort((a, b) => near(num(b.duration, 0)) - near(num(a.duration, 0)) || film(b) - film(a))
+    .slice(0, 6)
+    .map(v => ({ id: v.id, title: str(v.title, 160), duration: num(v.duration, 0), author: str(v.author?.name, 60), thumb: rutubeThumb(v.thumbnail_url) }));
 }
 
 // ---------- HTTP ----------

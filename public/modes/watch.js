@@ -99,7 +99,7 @@ async function rutubeList(box) {
   if (!box.isConnected) return; // пока искали, ушли назад или закрыли окно
   box.innerHTML = list?.length
     ? list.map(v => `<button type="button" class="watch-vid" data-rt="${esc(v.id)}"><img src="${esc(v.thumb)}" alt="" loading="lazy"><span><b>${esc(v.title)}</b><span>${[v.duration && clock(v.duration), esc(v.author)].filter(Boolean).join(', ')}</span></span></button>`).join('')
-    : `<p class="m">${list ? 'На RUTUBE ничего не нашлось' : 'RUTUBE не ответил'}</p>`;
+    : `<p class="m">${list ? 'На RUTUBE фильма не нашлось' : 'RUTUBE не ответил'}</p>`;
 }
 function playLink(L, by) {
   $('#watchFrame').innerHTML = `<iframe src="${esc(L.embed)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture; screen-wake-lock; clipboard-write" allowfullscreen></iframe>`;
