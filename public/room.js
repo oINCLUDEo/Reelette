@@ -142,7 +142,7 @@ function handle(msg) {
   if (msg.type === 'watch') {
     if (msg.pid === myPid()) return;
     toast(`${msg.by} включил(а) «${msg.title}»`);
-    mode('watch', () => openWatch(msg.filmId, msg.by));
+    mode('watch', () => openWatch(msg.filmId, msg.by, msg.link));
     return;
   }
   if (msg.type === 'chat') {

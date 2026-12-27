@@ -1504,6 +1504,7 @@ const KODIK_TTL = 6 * 3600_000;
 let kodikLib; // false, если пакет не установлен
 let kodikClient = null;
 let kodikClientAt = 0;
+let kodikToken = '';
 function kodikModule() {
   if (kodikLib === undefined) {
     try { kodikLib = require('kodikwrapper'); }
@@ -1516,8 +1517,8 @@ async function kodikApi() {
   const lib = kodikModule();
   if (!lib) return null;
   if (kodikClient && Date.now() - kodikClientAt < 12 * 3600_000) return kodikClient;
-  const token = KODIK_TOKEN || await lib.getPublicToken();
-  kodikClient = lib.Client.fromToken(token, KODIK_API_URL ? { kodikApiUrl: KODIK_API_URL } : undefined);
+  kodikToken = KODIK_TOKEN || await lib.getPublicToken();
+  kodikClient = lib.Client.fromToken(kodikToken, KODIK_API_URL ? { kodikApiUrl: KODIK_API_URL } : undefined);
   kodikClientAt = Date.now();
   return kodikClient;
 }
@@ -1611,8 +1612,9 @@ async function kodikLookup(f) {
     try {
       found = await client.search({ ...q, limit: 40, with_seasons: true });
     } catch (e) {
-      // чаще всего «неверный токен»: у публичного токена поиска нет, остаётся встроить плеер как есть
+      // чаще всего «неверный токен»: у публичного токена поиска нет. Тогда узнаём, найдёт ли фильм сам плеер
       console.warn(`Kodik: поиск не ответил (${e.message})`);
+      if (out.find) out.found = await kodikFound(out.find);
       return out;
     }
     out.api = true;
@@ -1630,6 +1632,14 @@ async function kodikLookup(f) {
     return out;
   }
   return out;
+}
+
+// Найдёт ли плеер фильм: тот же запрос шлёт страница find-player. Не ответил — undefined, плеер встраиваем как есть
+async function kodikFound(find) {
+  try {
+    const j = await getJson(`https://v1.kod-api.com/get-player?${new URLSearchParams({ token: kodikToken, ...find })}`);
+    return typeof j.found === 'boolean' ? j.found : undefined;
+  } catch (e) { console.warn(`Kodik: проверка плеера не ответила (${e.message})`); }
 }
 
 const kodikCache = new Map(); // id фильма → что нашли, на 6 часов
@@ -1680,6 +1690,26 @@ async function getJson(url, headers) {
   const res = await fetch(url, { headers: { Accept: 'application/json', ...headers }, signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
+}
+
+// ---------- RUTUBE: ролики по названию фильма для окна «Смотреть» ----------
+// Первыми — по длительности как фильм (у сериала это серия, ±20%), потом просто длинные: фильм, а не трейлер или обзор;
+// внутри — как отсортировал RUTUBE. Платные, закрытые и эфиры не встроить
+const rutubeCache = new Map(); // запрос → список, на час
+async function rutubeFind(f) {
+  const q = f.title + (f.year ? ' ' + f.year : '');
+  const hit = rutubeCache.get(q);
+  if (hit && Date.now() - hit.at < 3600_000) return hit.list;
+  const j = await getJson(`https://rutube.ru/api/search/video/?query=${encodeURIComponent(q)}`);
+  const len = num(f.runtime, 0) * 60, near = d => len > 0 && Math.abs(d / len - 1) < 0.2;
+  const list = (j.results || [])
+    .filter(v => /^[0-9a-f]{32}$/.test(v.id) && !(v.is_hidden || v.is_deleted || v.is_locked || v.is_paid || v.is_livestream || v.is_audio))
+    .map(v => ({ id: v.id, title: str(v.title, 160), duration: Math.max(0, num(v.duration, 0)), author: str(v.author?.name, 60), thumb: /^https:\/\//.test(v.thumbnail_url || '') ? str(v.thumbnail_url, 300) : '' }))
+    .sort((a, b) => near(b.duration) - near(a.duration) || (b.duration >= 2400) - (a.duration >= 2400))
+    .slice(0, 6);
+  if (rutubeCache.size > 400) rutubeCache.clear();
+  rutubeCache.set(q, { at: Date.now(), list });
+  return list;
 }
 
 // ---------- HTTP ----------
@@ -2289,11 +2319,21 @@ async function api(req, res, url) {
     catch (e) { return json(res, 502, { error: `Kodik не ответил (${e.message})` }); }
   }
 
-  // «Включить всем»: у всех в комнате открывается плеер с этим фильмом
+  // RUTUBE: что нашлось по названию, человек выбирает ролик в окне
+  if (sub === 'rutube' && m === 'GET') {
+    const f = r.films.find(x => x.id === parts[3]) || r.history.find(h => h.film.id === parts[3])?.film;
+    if (!f) return json(res, 404, { error: 'Фильм не найден' });
+    try { return json(res, 200, { list: await rutubeFind(f) }); }
+    catch (e) { return json(res, 502, { error: `RUTUBE не ответил (${e.message})` }); }
+  }
+
+  // «Включить всем»: у всех в комнате открывается плеер с этим фильмом; link — ролик RUTUBE или VK, который нашёл включивший
   if (sub === 'kodik' && m === 'POST') {
     const f = r.films.find(x => x.id === parts[3]) || r.history.find(h => h.film.id === parts[3])?.film;
     if (!f) return json(res, 404, { error: 'Фильм не найден' });
-    broadcast(r.id, { type: 'watch', filmId: f.id, title: f.title, by: who, pid: personKey(me, b) });
+    const link = str(b.link, 300);
+    if (link && !/^https:\/\/(rutube\.ru|vkvideo\.ru)\/[\w\-./?=&%]+$/.test(link)) return json(res, 400, { error: 'Эту ссылку не открыть' });
+    broadcast(r.id, { type: 'watch', filmId: f.id, title: f.title, by: who, pid: personKey(me, b), link: link || undefined });
     return json(res, 200, { ok: true });
   }
 

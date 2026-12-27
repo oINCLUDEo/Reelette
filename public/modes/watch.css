@@ -8,14 +8,32 @@
 .watch-head .bt-ico { background: none; }
 #watchFrame { position: relative; }
 #watchFrame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-.watch-msg { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; font-size: 20px; line-height: 28px; font-weight: 600; }
-.watch-msg .bt { margin-top: 16px; font-size: 15px; }
-.watch-msg span { max-width: 480px; color: var(--tx2); font-size: 15px; line-height: 20px; font-weight: 500; }
+.watch-msg { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; font-size: 20px; line-height: 28px; font-weight: 600; }
+/* выбор источника и ссылка на ролик: карточка посреди чёрного экрана (центр через margin, translate занят появлением .fx) */
+.watch-card { position: absolute; inset: 0; display: grid; align-content: start; gap: 4px; width: min(400px, calc(100% - 32px)); height: fit-content; max-height: calc(100% - 32px); margin: auto; padding: 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--s3) transparent; border-radius: var(--r); background: var(--s1); }
+.watch-card h3 { padding: 12px 16px 8px; }
+.watch-card h3 span { display: block; margin-top: 4px; font: 500 15px/20px var(--font); letter-spacing: 0; color: var(--tx2); }
+.watch-card.watch-ask { gap: 12px; padding: 16px; }
+.watch-card.watch-ask h3 { padding: 0; }
+.watch-top { display: flex; align-items: center; gap: 12px; margin: -4px 0 4px -4px; }
+.watch-card p { margin-top: 4px; font-weight: 600; }
+/* RUTUBE: найденные ролики, длинные сверху; строка — превью, название, длительность и канал */
+.watch-card.watch-rt { width: min(480px, calc(100% - 32px)); }
+.watch-found { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0 -8px; } /* длинный канал в одну строку не распирает карточку */
+.watch-found .m { margin: 0; padding: 8px; font-weight: 500; }
+.watch-vid { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: var(--r-row); text-align: left; }
+.watch-vid img { flex: none; width: 112px; aspect-ratio: 16 / 9; border-radius: var(--r-th); object-fit: cover; background: var(--s2); }
+.watch-vid > span { min-width: 0; }
+.watch-vid b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
+.watch-vid b + span { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx2); }
+@media (hover: hover) { .watch-vid:hover { background: var(--s2); } }
 #watchBar { display: flex; align-items: center; gap: 24px; min-height: 56px; padding: 0 24px; color: var(--tx2); }
 #watchBar:empty { min-height: 24px; }
 #watchBar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#watchBar a { flex: none; margin-left: auto; padding: 10px 0; }
-#watchBar a:hover { color: var(--tx); }
+/* ссылки и «Другой источник» прижаты вправо */
+#watchBar :is(a, button) { flex: none; margin-left: auto; padding: 10px 0; }
+#watchBar :is(a, button) ~ :is(a, button) { margin-left: 0; }
+#watchBar :is(a, button):hover { color: var(--tx); }
 @media (max-width: 767px) {
   .watch-head { min-height: 56px; padding: 0 4px 0 16px; }
   .watch-head h2 { font-size: 17px; }
