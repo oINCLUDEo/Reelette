@@ -53,6 +53,19 @@ body.film :is(#prX, #prStop) { pointer-events: auto; }
 .pr-also > div { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * 2.4); }
 .pr-also figure { margin: 0; width: calc(var(--u) * 18); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: calc(var(--u) * 1); font-weight: 700; }
 #premiere .pr-also h2 { font-size: calc(var(--u) * 4); }
+/* люди в ряд: кино-возраст, близнецы и антиподы, «Угадайте» */
+.pr-group { width: 90%; margin-bottom: calc(var(--u) * 14); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: calc(var(--u) * 2.4); text-align: center; }
+#premiere .pr-group h2 { font-size: calc(var(--u) * 4.6); text-wrap: balance; }
+.pr-sub { color: var(--tx2); font-size: calc(var(--u) * 2.4); }
+.pr-faces { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * 2.4); max-width: 100%; }
+.pr-faces figure { margin: 0; width: calc(var(--u) * 13); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: calc(var(--u) * 1); font-weight: 700; }
+.pr-faces figcaption { max-width: 100%; }
+.pr-age { font: 700 calc(var(--u) * 7)/1 var(--font); letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+.pr-clock { display: block; width: min(56%, calc(var(--u) * 40)); height: 3px; border-radius: 2px; background: var(--tx); }
+.pr-pair .pr-faces { gap: calc(var(--u) * 26); }
+.pr-pair.near .pr-faces { gap: calc(var(--u) * 2); }
+.pr-pair figure { width: calc(var(--u) * 18); }
+.pr-pair .pr-ava { width: calc(var(--u) * 14); font-size: calc(var(--u) * 5); }
 .pr-num { display: flex; align-items: baseline; gap: .25em; font: 800 calc(var(--u) * 6)/1 var(--font-big); letter-spacing: -.04em; }
 .pr-num b { font: 700 calc(var(--u) * 19)/1 var(--font); letter-spacing: -.06em; font-variant-numeric: tabular-nums; text-align: right; }
 /* спорный фильм */
@@ -111,6 +124,14 @@ body.film :is(#prX, #prStop) { pointer-events: auto; }
   .pr-tear { height: 44%; align-self: start; margin: calc(var(--u) * 3) 0 0; }
   .pr-crawl { left: 5%; width: 90%; bottom: 42%; }
   .pr-win { align-content: center; grid-template-rows: 62% auto auto; }
+  /* кольцо стоя занимает низ кадра почти до середины: люди встают к верху, по четыре в ряд */
+  .pr-group { width: 92%; align-self: start; margin: calc(var(--u) * 3) 0 0; gap: calc(var(--u) * 2); }
+  .pr-faces { gap: calc(var(--u) * 1.6); }
+  .pr-faces figure { width: calc(var(--u) * 10); }
+  .pr-faces .pr-ava.small { width: calc(var(--u) * 7.4); font-size: calc(var(--u) * 2.8); }
+  .pr-age { font-size: calc(var(--u) * 4.8); }
+  .pr-pair .pr-faces { gap: calc(var(--u) * 6); }
+  .pr-pair figure { width: calc(var(--u) * 18); }
 }
 html.fx-lite #prGrain { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { #premiere.open #prGrain { animation: none; } .pr-bar { transition-duration: .01s; } }

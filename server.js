@@ -893,9 +893,9 @@ function recap(r, period) {
   // кино-близнецы и антиподы: средняя разница оценок у пар, которые оценили вместе хотя бы три фильма
   const pids = Object.keys(given), pairs = [];
   for (let i = 0; i < pids.length; i++) for (let j = i + 1; j < pids.length; j++) {
-    const d = [];
-    for (const h of wins) { const x = h.ratings?.[pids[i]], y = h.ratings?.[pids[j]]; if (x && y) d.push(Math.abs(x.score - y.score)); }
-    if (d.length >= 3) pairs.push({ a: pids[i], b: pids[j], diff: avg(d), n: d.length });
+    const d = [], ids = []; // ids — что оценили вместе: в «Фильме года» эти постеры горят
+    for (const h of wins) { const x = h.ratings?.[pids[i]], y = h.ratings?.[pids[j]]; if (x && y) { d.push(Math.abs(x.score - y.score)); ids.push(h.film.id); } }
+    if (d.length >= 3) pairs.push({ a: pids[i], b: pids[j], diff: avg(d), n: d.length, ids });
   }
   if (pairs.length >= 2) {
     pairs.sort((x, y) => x.diff - y.diff);
@@ -956,17 +956,17 @@ function recap(r, period) {
     out.music = { plays, track: { vid: tracks[0][0], title: tracks[0][1].title, author: tracks[0][1].author, n: tracks[0][1].n }, dj: dj ? { name: dj[0], n: dj[1] } : null };
   }
   out.names = names;
-  return period.length === 4 ? Object.assign(out, yearFacts(r, { st, wins, rated, given, byAuthor, out, card })) : out;
+  return period.length === 4 ? Object.assign(out, yearFacts(r, { st, wins, rated, given, byAuthor, out, card, avg, year: period })) : out;
 }
 
 // ---------- «Фильм года» (modes/premiere.js): главные роли, номинанты, музыка и сцена после титров ----------
-function yearFacts(r, { st, wins, rated, given, byAuthor, out, card }) {
+function yearFacts(r, { st, wins, rated, given, byAuthor, out, card, avg, year }) {
   const { names } = out, djs = {}, rx = {};
   for (const [name, n] of Object.entries(st.djs || {})) { const pid = Object.keys(names).find(p => names[p] === name); if (pid) bump(djs, pid, n); } // музыку помним по имени
   for (const [pid, k] of Object.entries(st.reacts || {})) for (const n of Object.values(k)) bump(rx, pid, n);
-  // сколько вечеров человек был с нами: h.was (recordWin), а в старых записях — автор и все, кто оценил
-  const been = {};
-  for (const h of wins) for (const pid of new Set([personOf(h.film), ...Object.keys(h.ratings || {}), ...(h.was || [])])) if (names[pid]) bump(been, pid);
+  // сколько вечеров человек был с нами и сколько минут кино видел: h.was (recordWin), а в старых записях — автор и все, кто оценил
+  const been = {}, mins = {};
+  for (const h of wins) for (const pid of new Set([personOf(h.film), ...Object.keys(h.ratings || {}), ...(h.was || [])])) if (names[pid]) { bump(been, pid); bump(mins, pid, h.film.runtime || 0); }
   // у человека одна роль, двух одинаковых нет. Первые три — только тому, кто в них правда первый; остальные говорят просто число,
   // поэтому, если первый занят другой ролью, достаются следующему
   const only = x => (x ? { [x.pid]: x.avg } : {});
@@ -978,21 +978,46 @@ function yearFacts(r, { st, wins, rated, given, byAuthor, out, card }) {
   for (const x of roles) give(x, x.top[0]);
   for (const x of roles) give(x, x.top.find(([pid]) => !cast.has(pid)));
   // номинанты: лучшие средние, хотя бы по две оценки; таких нет — по одной
-  const by = min => rated.filter(x => x.rs.length >= min).sort((x, y) => y.avg - x.avg || y.rs.length - x.rs.length || y.h.at - x.h.at), two = by(2);
+  const by = min => rated.filter(x => x.rs.length >= min).sort((x, y) => y.avg - x.avg || y.rs.length - x.rs.length || y.h.at - x.h.at), two = by(2), noms = (two.length > 1 ? two : by(1)).slice(0, 5);
+  // кино-возраст, как Listening Age у Spotify: сколько лет было бы человеку, если бы его фильмы выходили, когда ему 18.
+  // По медиане лет фильмов, которые он принёс за год (выпавшие и ещё стоящие на колесе), хотя бы трёх
+  const brought = new Map(), yearsOf = {};
+  for (const f of [...wins.map(h => h.film), ...r.films.filter(f => monthOf(f.addedAt || 0).startsWith(year))]) if (f.source !== 'youtube' && Number(f.year) > 1800) brought.set(f.id, f);
+  for (const f of brought.values()) (yearsOf[personOf(f)] ||= []).push(Number(f.year));
+  const ages = Object.entries(yearsOf).filter(([pid, a]) => been[pid] && a.length >= 3).map(([pid, a]) => {
+    a.sort((x, y) => x - y);
+    return { pid, age: Math.max(18, Math.round(Number(year) - (a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2 + 18)) };
+  });
+  // «Угадайте» — викторина, как в Wrapped Party: кто насмотрел больше всех, кто оценил фильм наперекор остальным, чей фильм провалился.
+  // Правильный ответ один: у первого места нет соседа рядом, такую же оценку этому фильму больше никто не ставил.
+  // Номинантов и самый спорный не трогаем: вопрос выдал бы церемонию или повторил драму
+  const quiz = [], [m1, m2] = Object.entries(mins).sort((x, y) => y[1] - x[1]);
+  if (m2 && m1[1] >= 120 && m1[1] - m2[1] >= 60) quiz.push({ kind: 'most', who: m1[0], hours: Math.round(m1[1] / 60) });
+  let odd = null;
+  for (const x of rated) if (x.h.film.id !== out.split?.id && !noms.includes(x)) for (const [pid, v] of x.rs) {
+    const rest = x.rs.filter(([p]) => p !== pid).map(([, w]) => w.score);
+    if (rest.length < 2 || !names[pid] || rest.includes(v.score)) continue;
+    const gap = Math.abs(v.score - avg(rest));
+    if (gap >= 3 && gap > (odd?.gap || 0)) odd = { gap, x, pid, score: v.score, avg: avg(rest) };
+  }
+  if (odd) quiz.push({ kind: 'score', ...card(odd.x.h.film), who: odd.pid, score: odd.score, avg: odd.avg });
+  const flop = rated.filter(x => x.rs.length >= 2 && x.avg <= 6 && x !== odd?.x && x.h.film.id !== out.split?.id && !noms.includes(x)).sort((x, y) => x.avg - y.avg)[0]; // чей провал
+  if (flop) quiz.push({ kind: 'whose', ...card(flop.h.film), who: personOf(flop.h.film), avg: flop.avg });
   // после титров: кто чаще проигрывал финал и всё ещё на колесе, иначе кто дольше всех ждёт (от двух недель)
   const seen = watchedIds(r), live = r.films.filter(f => !seen.has(f.id)), lost = f => st.outs?.[f.id]?.final || 0;
   const second = [...live].sort((x, y) => lost(y) - lost(x))[0], old = live.filter(f => f.addedAt < Date.now() - 14 * 864e5).sort((x, y) => x.addedAt - y.addedAt)[0];
   return {
     cast: Object.entries(been).sort((x, y) => y[1] - x[1]).map(([pid]) => ({ pid, ...(cast.get(pid) || { role: '', n: byAuthor[pid] || 0 }) })),
-    nominees: (two.length > 1 ? two : by(1)).slice(0, 5).map(x => ({ ...card(x.h.film), avg: x.avg })),
+    nominees: noms.map(x => ({ ...card(x.h.film), avg: x.avg })),
+    ages, quiz,
     tracks: Object.values(st.tracks || {}).sort((x, y) => y.n - x.n).slice(0, 5).map(t => ({ title: t.title, author: t.author })),
     next: second && lost(second) > 1 ? { ...card(second), lost: lost(second) } : old ? { ...card(old), since: old.addedAt } : null,
   };
 }
 // год, фильм о котором можно смотреть: с 20 декабря и весь январь (в январе — о прошлом), если выбрали хотя бы три фильма.
 // SEASON=1 в окружении — в любой день, для проверки
-// «Фильм года» пока спрятан от всех (решение владельца): кнопки нет, показ не запустить. Открыть — true; SEASON=1 — посмотреть у себя
-const FILM_OPEN = false;
+// FILM_OPEN = false прячет «Фильм года» от всех: кнопки нет, показ не запустить. SEASON=1 — посмотреть у себя и спрятанным
+const FILM_OPEN = true;
 function filmYear(r) {
   if (!FILM_OPEN && process.env.SEASON !== '1') return '';
   const [y, m, d] = new Date(Date.now() + MSK).toISOString().slice(0, 10).split('-').map(Number), year = String(m === 1 ? y - 1 : y);
@@ -1002,7 +1027,7 @@ function filmYear(r) {
 function startPremiere(r, { by, pid, len }) {
   const rt = runtime(r), year = filmYear(r);
   rt.film = { year, ...recap(r, year) };
-  const p = r.premiere = { year, at: Date.now() + 1500, by, pid, len: Math.min(150, Math.max(30, num(len, 90))) };
+  const p = r.premiere = { year, at: Date.now() + 1500, by, pid, len: Math.min(240, Math.max(30, num(len, 90))) };
   rt.filmEnd = setTimeout(() => { if (r.premiere === p) stopPremiere(r); }, 1500 + p.len * 1000);
   pushState(r);
 }

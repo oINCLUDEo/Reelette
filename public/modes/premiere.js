@@ -179,17 +179,44 @@
       }
     }
 
+    // ---- кино-возраст, как Listening Age у Spotify: у всех вопрос, зал гадает вслух, потом числа по одному от младшего к старшему ----
+    const ages = d.cast.map(p => (d.ages || []).find(x => x.pid === p.pid)).filter(Boolean).slice(0, 6);
+    if (ages.length > 1) {
+      const order = [...ages].sort((x, y) => x.age - y.age), from = 2.6, each = 0.95, peak = from + order.length * each + 0.3, len = peak + 2.4, turn = travel(a + 0.16);
+      const oldest = order.at(-1).age > order.at(-2).age ? order.at(-1) : null; // поровну — старшего не выделяем
+      add(len, `Кино-возраст. ${order.map(x => `${name(x.pid)}: ${x.age}`).join(', ')}`,
+        `<div class="pr-group"><h2>${letters('Кино-возраст')}</h2><p class="pr-sub">по годам ваших фильмов</p><div class="pr-faces">${ages.map(x => `<figure>${ava(x.pid, 'pr-ava small')}<figcaption>${nick(x.pid, name(x.pid))}</figcaption><b class="pr-age">?</b></figure>`).join('')}</div></div>`, el => {
+          const box = el.firstChild, [h, sub, row] = box.children, figs = [...row.children], nums = figs.map(f => f.lastChild);
+          const at = x => from + order.indexOf(x) * each;
+          cue(0, () => { ring.place('low'); ring.items(films); ring.lit([]); ring.hide(null); ring.light('spin'); });
+          cue(0.05, () => chord(2));
+          glow(h, 0.15, 0.3); show(sub, 0.7); figs.forEach((f, i) => show(f, 1 + i * 0.1));
+          order.forEach((x, k) => cue(at(x), () => { ring.lit(films.filter(f => f.pid === x.pid).map(f => f.id)); snd('note', k * 2); }));
+          if (oldest) {
+            const f = figs[ages.indexOf(oldest)];
+            cue(peak, () => { ring.lit(films.filter(g => g.pid === oldest.pid).map(g => g.id)); snd('hit'); });
+            figs.forEach(g => (g === f ? film.calm || A(g, [{ transform: 'none' }, { transform: 'scale(1.16)' }], peak, 0.6, 'cubic-bezier(.34, 1.56, .64, 1)', 'forwards') : A(g, [{ opacity: 1 }, { opacity: 0.3 }], peak, 0.4, 'ease-out', 'forwards')));
+          }
+          push(box, len); fade(box, len - 0.35, 0.3);
+          // число набегает от 18 до возраста; ширина — под итоговое, чтобы имя над ним не дёргалось
+          nums.forEach((b, i) => { setText(b, String(ages[i].age)); b.style.minWidth = `${b.offsetWidth}px`; setText(b, '?'); });
+          return x => { ages.forEach((p, i) => { const k = clamp((x - at(p)) / 0.55, 0, 1); setText(nums[i], x < at(p) ? '?' : String(Math.round(18 + (p.age - 18) * (film.calm ? 1 : 1 - (1 - k) ** 3)))); }); return turn(smooth(0, len, x)); };
+        });
+    }
+
     // ---- числа года: кольцо крутится, постеры сливаются в ленту, а встаёт оно на фильме следующей сцены ----
     {
       const hours = Math.round(d.minutes / 60), rows = [[n, 'фильм', 'фильма', 'фильмов'], [hours, 'час', 'часа', 'часов'], [d.spins, 'прокрут', 'прокрута', 'прокрутов']].filter(r => r[0] > 0);
       const each = 2.2, len = rows.length * each + 0.9, turn = travel(spot(d.split ? idx(d.split) : d.nominees.length ? idx(d.nominees[0]) : 0), Math.round(len * 0.9)), go = x => Wheel.ease(clamp(x / len, 0, 1), 2.6, 0.25);
       add(len, rows.map(r => counted(...r)).join(', '), rows.map(([v, ...forms]) => `<div class="pr-top"><p class="pr-num"><b>${v}</b><span>${plural(v, ...forms)}</span></p></div>`).join(''), el => {
-        const all = [...el.children], nums = all.map(x => x.querySelector('b'));
-        nums.forEach(b => { b.style.minWidth = `${b.offsetWidth}px`; }); // цифры набегают, а слово рядом не дёргается
+        const all = [...el.children], nums = all.map(x => x.querySelector('b')), words = all.map(x => x.querySelector('span'));
+        // цифры набегают, слово склоняется за ними, а строка не дёргается: ширина под самое длинное число и самую длинную форму слова
+        nums.forEach(b => { b.style.minWidth = `${b.offsetWidth}px`; });
+        words.forEach((w, i) => { w.style.minWidth = `${Math.max(...rows[i].slice(1).map(s => { setText(w, s); return w.offsetWidth; }))}px`; setText(w, plural(rows[i][0], ...rows[i].slice(1))); });
         cue(0, () => { ring.place('low'); ring.items(films); ring.lit(null); ring.hide(null); ring.light('spin'); if (settings.sound && navigator.userActivation?.hasBeenActive !== false && !film.calm) Sfx.spinStart(() => Math.abs(wheel.vel || 0)); });
         cue(len - 0.5, () => Sfx.spinStop());
         all.forEach((x, i) => { show(x, i * each + 0.15, 0.4); fade(x, i === all.length - 1 ? len - 0.3 : (i + 1) * each - 0.12, 0.24); });
-        return x => { nums.forEach((b, i) => setText(b, String(Math.round(rows[i][0] * (film.calm ? 1 : 1 - (1 - clamp((x - i * each - 0.15) / 1.1, 0, 1)) ** 3))))); return turn(go(x)); };
+        return x => { nums.forEach((b, i) => { const v = Math.round(rows[i][0] * (film.calm ? 1 : 1 - (1 - clamp((x - i * each - 0.15) / 1.1, 0, 1)) ** 3)); setText(b, String(v)); setText(words[i], plural(v, ...rows[i].slice(1))); }); return turn(go(x)); };
       });
     }
 
@@ -222,6 +249,58 @@
           cue(rip + 0.75, () => snd('hit')); [lo, hi, foot].forEach(x => fade(x, len - 0.35));
           return () => still;
         });
+    }
+
+    // ---- кино-близнецы и антиподы: у кого оценки ближе всех и дальше всех. Близнецы съезжаются, антиподы разъезжаются ----
+    for (const [p, title, near] of [[d.twins, 'Кино-близнецы', true], [d.rivals, 'Антиподы', false]]) {
+      if (!p || !d.names[p.a] || !d.names[p.b]) continue;
+      const len = 4.8, turn = travel(a + 0.08), same = p.diff < 0.05;
+      const tell = same ? `оценки совпали все ${counted(p.n, 'раз', 'раза', 'раз')}` : `оценки расходятся в среднем на ${one(p.diff)} балла`;
+      add(len, `${title}: ${name(p.a)} и ${name(p.b)}, ${tell}`, `<div class="pr-group pr-pair${near ? ' near' : ''}"><h2>${letters(title)}</h2><div class="pr-faces">${[p.a, p.b].map(pid => `<figure>${ava(pid)}<figcaption>${nick(pid, name(pid))}</figcaption></figure>`).join('')}</div><p class="pr-sub">${esc(tell)}</p></div>`, el => {
+        const box = el.firstChild, [h, row, sub] = box.children;
+        cue(0, () => { ring.place('low'); ring.items(films); ring.lit(p.ids || []); ring.hide(null); ring.light('spin'); });
+        cue(0.05, () => chord(near ? 1 : 3));
+        glow(h, 0.1, 0.3);
+        [...row.children].forEach((f, i) => { const s = (i ? 1 : -1) * (near ? 1 : -1); show(f, 0.35, 1.2, `translateX(${s * 4}em)`); });
+        show(sub, 1.5); push(box, len); fade(box, len - 0.35, 0.3);
+        return x => turn(smooth(0, len, x));
+      });
+    }
+
+    // ---- «Угадайте»: викторина, как в Wrapped Party. Отвечают вслух, через пять секунд загорается правильный ----
+    const quiz = d.cast.length > 2 ? (d.quiz || []).filter(x => d.cast.some(p => p.pid === x.who)) : [];
+    if (quiz.length) {
+      const still = a;
+      add(1.8, 'Угадайте', `<div class="pr-top"><h2>${letters('Угадайте')}</h2></div>`, el => {
+        cue(0, () => { ring.place('low'); ring.items(films); ring.lit([]); ring.hide(null); ring.light('spin'); });
+        cue(0.05, () => chord(0, 2));
+        glow(el.firstChild, 0.1, 0.3); fade(el.firstChild, 1.5, 0.3);
+        return () => still;
+      });
+      const seats = d.cast.map(p => p.pid);
+      quiz.forEach((x, i) => {
+        const ask = x.kind === 'most' ? 'Кто насмотрел больше всех?' : x.kind === 'score' ? `Кто оценил фильм ${q(x)} на ${x.score}?` : `Чей фильм ${q(x)}?`;
+        const tell = x.kind === 'most' ? counted(x.hours, 'час кино', 'часа кино', 'часов кино') : `${x.kind === 'score' ? 'остальные в среднем' : 'средняя оценка'} ${one(x.avg)}`;
+        // ответ и трое первых по числу вечеров, в том же порядке, что в титрах: место ответа ничего не выдаёт
+        const opts = [x.who, ...seats.filter(pid => pid !== x.who).slice(0, 3)].sort((u, v) => seats.indexOf(u) - seats.indexOf(v));
+        // кольцо подвозит фильм из вопроса к зрителю: про оценку — сразу, «чей фильм» — после ответа
+        const len = 8.6, open = 1.2, shut = 6.2, at = x.kind === 'most' ? -1 : idx(x), turn = travel(at < 0 ? a + 0.1 : spot(at)), go = at < 0 ? k => smooth(0, len, k) : x.kind === 'score' ? k => smooth(0, 1.4, k) : k => smooth(shut, shut + 1.4, k);
+        add(len, ask, `<div class="pr-group pr-quiz"><h2>${esc(ask)}</h2><div class="pr-faces">${opts.map(pid => `<figure>${ava(pid, 'pr-ava small')}<figcaption>${nick(pid, name(pid))}</figcaption></figure>`).join('')}</div><i class="pr-clock"></i><p class="pr-sub">${esc(tell)}</p></div>`, el => {
+          const box = el.firstChild, [h, row, clock, sub] = box.children, figs = [...row.children], right = figs[opts.indexOf(x.who)];
+          fit(h, (H - 2 * bar) * 0.26);
+          // «чей фильм» постер не подсвечивает до ответа: по цвету отделки угадали бы автора
+          cue(0, () => { ring.place('low'); ring.items(films); ring.lit(x.kind === 'score' ? [x.id] : []); ring.hide(null); ring.light('spin'); });
+          cue(0.05, () => chord(i + 1, 2.6));
+          show(h, 0.1); figs.forEach((f, k) => show(f, 0.5 + k * 0.12)); show(clock, 0.9, 0.3);
+          A(clock, [{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], open, shut - open, 'linear');
+          fade(clock, shut, 0.2);
+          [3, 2, 1].forEach(k => cue(shut - k, () => snd('leader')));
+          cue(shut, () => { snd('leader', true); chord(i + 2, 2.4); ring.lit(x.kind === 'most' ? null : [x.id]); setText($('#prSay'), `${name(x.who)}, ${tell}`); });
+          figs.forEach(f => (f === right ? film.calm || A(f, [{ transform: 'none' }, { transform: 'scale(1.18)' }], shut, 0.6, 'cubic-bezier(.34, 1.56, .64, 1)', 'forwards') : A(f, [{ opacity: 1 }, { opacity: 0.22 }], shut, 0.4, 'ease-out', 'forwards')));
+          show(sub, shut + 0.3); push(box, len); fade(box, len - 0.35, 0.3);
+          return k => turn(go(k));
+        });
+      });
     }
 
     // ---- «Фильм года»: номинанты, дробь, темнота, победитель ----
